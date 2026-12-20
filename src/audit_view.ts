@@ -60,7 +60,10 @@ export class PMAuditSidebarView extends ItemView {
 							file_path,
 							'',
 						);
-					const link_text: string = app.metadataCache.fileToLinktext(
+					if (!file) {
+						return
+					}
+					const link_text: string = this.app.metadataCache.fileToLinktext(
 						file,
 						'/',
 					);
@@ -71,9 +74,7 @@ export class PMAuditSidebarView extends ItemView {
 					});
 
 					this.plugin.registerDomEvent(file_link, 'click', () => {
-						console.debug('Link clicked');
-						this.plugin.app.workspace.iterateTabs();
-						this.plugin.app.workspace.openLinkText(
+						void this.plugin.app.workspace.openLinkText(
 							link_text,
 							file.path,
 							'tab',
@@ -86,9 +87,7 @@ export class PMAuditSidebarView extends ItemView {
 
 						const table_entity_row = table_body.createEl('tr');
 						table_entity_row.createEl('th', {
-							scope: 'row',
 							text: 'Changed entity ',
-							align: 'right',
 						});
 						table_entity_row.createEl('td', {
 							text: audit_result.change_entity,
@@ -97,9 +96,7 @@ export class PMAuditSidebarView extends ItemView {
 						const table_current_value_row =
 							table_body.createEl('tr');
 						table_current_value_row.createEl('th', {
-							scope: 'row',
 							text: 'Current ',
-							align: 'right',
 						});
 						table_current_value_row.createEl('td', {
 							text: audit_result.current_value,
@@ -108,9 +105,8 @@ export class PMAuditSidebarView extends ItemView {
 						const table_changed_value_row =
 							table_body.createEl('tr');
 						table_changed_value_row.createEl('th', {
-							scope: 'row',
 							text: 'Expected ',
-							align: 'right',
+
 						});
 						table_changed_value_row.createEl('td', {
 							text: audit_result.updated_value,

@@ -454,6 +454,9 @@ export default class ProjectDatesUpdate extends Plugin {
 		for (const file_path of cached_file_paths) {
 			const file_cache: CachedMetadata | null =
 				this.app.metadataCache.getCache(file_path);
+			console.log("mark 1")
+			console.log("file path: ", file_path)
+
 			if (!file_cache || !this.validate_file(file_path, file_cache)) {
 				continue;
 			}
@@ -511,6 +514,7 @@ export default class ProjectDatesUpdate extends Plugin {
 				continue;
 			}
 			const deps = links.map((value) => {
+				console.log("TEST, passed link: ", value)
 				const dep_file: TFile | null =
 					this.app.metadataCache.getFirstLinkpathDest(value.link, '');
 

@@ -16,9 +16,6 @@ export default class ProjectPhase {
 
 	constructor(file_path: string, file_frontmatter: FrontMatterCache) {
 		this.file_path = file_path;
-		this.setStartDateStrfmt('1900-01-01')
-		this.setEndDateStrfmt('1900-01-01')
-
 
 		if (file_frontmatter && Object.keys(file_frontmatter).length === 0) {
 			throw new Error(`Project phase has no frontmatter: ${file_path}`);
