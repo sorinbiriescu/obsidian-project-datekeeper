@@ -47,18 +47,18 @@ export default class ProjectDatesUpdate extends Plugin {
 		'end_to_start',
 	];
 	private calendar_folder_path: string = 'CALENDARS';
-	private holiday_dates: Set<Dayjs> = new Set();
-	private personal_calendar_dates: Map<string, Set<Dayjs>> = new Map();
-	private working_days: number[] = [1, 2, 3, 4, 5]; // Sunday = 0
-	private tag_filter = null;
+	holiday_dates: Set<Dayjs> = new Set();
+	personal_calendar_dates: Map<string, Set<Dayjs>> = new Map();
+	working_days: number[] = [1, 2, 3, 4, 5]; // Sunday = 0
+	tag_filter = null;
 
 	public dates_audit_results: Map<string, Array<audit_result>> = new Map();
 	public dag_audit_results: Array<string> = [];
 	public dag_lock: boolean = true;
 
-	private snapshots: Map<string, ProjectPhase> = new Map();
-	private dependency_graph: Map<string, string[]> = new Map();
-	private dependents_graph: Map<string, string[]> = new Map();
+	snapshots: Map<string, ProjectPhase> = new Map();
+	dependency_graph: Map<string, string[]> = new Map();
+	dependents_graph: Map<string, string[]> = new Map();
 
 	private updateQueue = new AsyncQueue();
 
@@ -187,11 +187,11 @@ export default class ProjectDatesUpdate extends Plugin {
 
 		try {
 			const current_project_phase_snapshot: ProjectPhase =
-				new ProjectPhase(file.path, cache.frontmatter);
-			this.snapshots.set(
-				file.path,
-				current_project_phase_snapshot,
-			);
+				new ProjectPhase(
+					file.path,
+					cache.frontmatter as FrontMatterCache,
+				);
+			this.snapshots.set(file.path, current_project_phase_snapshot);
 			const changes: string[] = [];
 			if (previous_project_phase_snapshot) {
 				const change_analysis = this.check_frontmatter_differences(
@@ -252,14 +252,10 @@ export default class ProjectDatesUpdate extends Plugin {
 	 */
 	private onrename_handler(file: TFile, oldPath: string) {
 		console.debug('Rename triggered on file: ', file.path);
-		const prerenamed_file_snapshot =
-			this.snapshots.get(oldPath);
+		const prerenamed_file_snapshot = this.snapshots.get(oldPath);
 		if (prerenamed_file_snapshot) {
 			this.snapshots.delete(oldPath);
-			this.snapshots.set(
-				file.path,
-				prerenamed_file_snapshot,
-			);
+			this.snapshots.set(file.path, prerenamed_file_snapshot);
 			this.build_dependency_graph();
 			this.build_dependents_graph();
 		}
@@ -497,9 +493,7 @@ export default class ProjectDatesUpdate extends Plugin {
 	private build_dependency_graph(): void {
 		console.debug('GRAPH - Building dependency graph');
 		const graph: Map<string, string[]> = new Map();
-		const snapshot_paths: string[] = Array.from(
-			this.snapshots.keys(),
-		);
+		const snapshot_paths: string[] = Array.from(this.snapshots.keys());
 
 		for (const file_path of snapshot_paths) {
 			const file_cache: CachedMetadata | null =
@@ -826,10 +820,12 @@ export default class ProjectDatesUpdate extends Plugin {
 
 		const a_set = new Set(a);
 		const b_set = new Set(b);
+		const in_a_notin_b = new Set([...a_set].filter((x) => !b_set.has(x)));
+		const in_b_notin_a = new Set([...b_set].filter((x) => !a_set.has(x)));
 		return (
 			a_set.size === b_set.size &&
-			a_set.difference(b_set).size === 0 &&
-			b_set.difference(a_set).size === 0
+			in_a_notin_b.size === 0 &&
+			in_b_notin_a.size === 0
 		);
 	}
 
@@ -854,9 +850,7 @@ export default class ProjectDatesUpdate extends Plugin {
 	 * Results are stored in this.dates_audit_results with file paths as keys.
 	 */
 	private run_audit() {
-		const snapshot_paths: string[] = Array.from(
-			this.snapshots.keys(),
-		);
+		const snapshot_paths: string[] = Array.from(this.snapshots.keys());
 		for (const file_path of snapshot_paths) {
 			console.debug('AUDIT - Auditing file: ', file_path);
 			const file_cache: CachedMetadata | null =
@@ -879,10 +873,13 @@ export default class ProjectDatesUpdate extends Plugin {
 				start_date: start_date?.format('YYYY-MM-DD'),
 				end_date: end_date?.format('YYYY-MM-DD'),
 				duration_wd: duration_wd,
-				end_to_start: frontmatter.end_to_start
+				end_to_start: frontmatter.end_to_start as string[],
 			};
 
-			const current_snapshot: ProjectPhase = this.snapshots.get(file_path)
+			const current_snapshot = this.snapshots.get(file_path);
+			if (!current_snapshot) {
+				return;
+			}
 			const updated_snapshot = new ProjectPhase(
 				file_path,
 				updated_frontmatter,
@@ -898,20 +895,23 @@ export default class ProjectDatesUpdate extends Plugin {
 			}
 
 			for (const change of diff) {
+				if (
+					!Object.prototype.hasOwnProperty.call(
+						current_snapshot,
+						change,
+					)
+				) {
+					continue;
+				}
 				const current_value: string = String(current_snapshot[change]);
-				const updated_value: string = String(
-					updated_snapshot[change],
-				);
+				const updated_value: string = String(updated_snapshot[change]);
 				const change_audit_result: audit_result = {
 					change_entity: change,
 					current_value: current_value,
 					updated_value: updated_value,
 				};
 
-
-					this.dates_audit_results.set(file_path, [
-						change_audit_result,
-					]);
+				this.dates_audit_results.set(file_path, [change_audit_result]);
 
 				console.debug(
 					'AUDIT - Difference detected',
@@ -1012,10 +1012,11 @@ export default class ProjectDatesUpdate extends Plugin {
 			end_to_start: dependencies,
 		};
 		try {
-			const updated_snapshot = new ProjectPhase(file_path,
-				updated_snapshot_frontmatter
-			)
-			this.snapshots.set(file_path, updated_snapshot)
+			const updated_snapshot = new ProjectPhase(
+				file_path,
+				updated_snapshot_frontmatter,
+			);
+			this.snapshots.set(file_path, updated_snapshot);
 			await this.save_updated_frontmatter(file_path, new_frontmatter);
 			this.dates_audit_results.delete(file_path);
 			new Notice(`${file_path} updated`);
@@ -1028,7 +1029,6 @@ export default class ProjectDatesUpdate extends Plugin {
 			}
 			return;
 		}
-
 	}
 
 	/**
@@ -1046,9 +1046,9 @@ export default class ProjectDatesUpdate extends Plugin {
 		new_dates: updated_frontmatter,
 	): boolean {
 		return (
-			normalise_date(frontmatter.start_date) ===
+			normalise_date(frontmatter.start_date as string) ===
 				new_dates.start_date.format('YYYY-MM-DD') &&
-			normalise_date(frontmatter.end_date) ===
+			normalise_date(frontmatter.end_date as string) ===
 				new_dates.end_date.format('YYYY-MM-DD') &&
 			Number(frontmatter.duration_wd) === new_dates.duration_wd &&
 			Number(frontmatter.duration_total) === new_dates.duration_total
@@ -1168,8 +1168,8 @@ export default class ProjectDatesUpdate extends Plugin {
 			if (cache && cache.frontmatter) {
 				const fm: FrontMatterCache = cache.frontmatter;
 
-				const cache_start = normalise_date(fm.start_date);
-				const cache_end = normalise_date(fm.end_date);
+				const cache_start = normalise_date(fm.start_date as string);
+				const cache_end = normalise_date(fm.end_date as string);
 				const cache_duration_wd = Number(fm.duration_wd);
 
 				if (
@@ -1296,7 +1296,7 @@ export default class ProjectDatesUpdate extends Plugin {
 	 *   - duration_total: Total duration in calendar days (number)
 	 *   - end_date: The calculated end date (Dayjs)
 	 */
-	private calculate_new_dates(
+	calculate_new_dates(
 		frontmatter: FrontMatterCache,
 		upstream_dep_end_dates: Dayjs[],
 	): updated_frontmatter {
@@ -1326,10 +1326,10 @@ export default class ProjectDatesUpdate extends Plugin {
 			const responsible_absences: Set<Dayjs> | undefined =
 				this.personal_calendar_dates.get(responsible.toUpperCase());
 			if (responsible_absences) {
-				const extended_nonworking_days: Set<Dayjs> =
-					responsible_absences.union(
-						this.holiday_dates,
-					) as Set<Dayjs>;
+				const extended_nonworking_days: Set<Dayjs> = new Set([
+					...responsible_absences,
+					...this.holiday_dates,
+				]);
 				const extended_nonworking_days_strfmt: Array<string> =
 					Array.from(extended_nonworking_days).map((date_entry) =>
 						date_entry.format('YYYY-MM-DD'),
@@ -1338,8 +1338,10 @@ export default class ProjectDatesUpdate extends Plugin {
 			}
 			this.personal_calendar_dates.forEach((value, key, _map) => {
 				if (key === responsible.toUpperCase()) {
-					const extended_nonworking_dates: Set<Dayjs> =
-						this.holiday_dates.union(value) as Set<Dayjs>;
+					const extended_nonworking_dates: Set<Dayjs> = new Set([
+						...this.holiday_dates,
+						...value,
+					]);
 					dayjs.setHolidays(
 						Array.from(extended_nonworking_dates).map(
 							(date_entry) => date_entry.format('YYYY-MM-DD'),
@@ -1418,11 +1420,11 @@ function sleep_promise(ms: number): Promise<void> {
 
 // Frontmatter values can come back as a string or as a Date object
 // depending on how the YAML was written. Turn either into "YYYY-MM-DD".
-function normalise_date(value: unknown) {
-	if (value === null || value === undefined) {
+function normalise_date(value: string) {
+	if (value === null || value === undefined || !dayjs(value).isValid()) {
 		return '';
 	}
-	return dayjs(String(value)).format('YYYY-MM-DD');
+	return dayjs(value).format('YYYY-MM-DD');
 }
 
 export class AsyncQueue {
@@ -1432,7 +1434,7 @@ export class AsyncQueue {
 	enqueue(task: () => Promise<void>): void {
 		this.queue.push(task);
 		if (!this.isProcessing) {
-			this.process();
+			void this.process();
 		}
 	}
 

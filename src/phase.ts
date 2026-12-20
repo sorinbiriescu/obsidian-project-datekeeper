@@ -5,6 +5,7 @@ import customParseFormat from 'dayjs/plugin/customParseFormat';
 dayjs.extend(customParseFormat);
 
 export default class ProjectPhase {
+	[key: string]: string | number | Dayjs | string[] | undefined;
 	file_path: string;
 	start_date: Dayjs = dayjs('1900-01-01');
 	start_date_strfmt: string = '1900-01-01';

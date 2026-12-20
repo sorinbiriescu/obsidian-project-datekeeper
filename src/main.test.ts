@@ -8,6 +8,10 @@ import dayjsBusinessDays from 'dayjs-business-days2';
 // Minimal mock for App and Manifest interfaces
 import {
 	WorkspaceLeaf,
+	Vault,
+	MetadataCache,
+	Scope,
+	Keymap,
 } from 'obsidian';
 
 
@@ -15,6 +19,10 @@ interface MockApp {
 	workspace: {
 		getLeavesOfType: (viewType: string) => WorkspaceLeaf[];
 	};
+	vault: Vault;
+	metadataCache: MetadataCache;
+	scope: Scope;
+	keymap: Keymap;
 }
 
 interface MockManifest {
