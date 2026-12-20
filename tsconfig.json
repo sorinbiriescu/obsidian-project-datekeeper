@@ -16,5 +16,5 @@
 		"lib": ["ES2021", "DOM"],
 		"esModuleInterop": true
 	},
-	"include": ["src/**/*.ts", "src/main.test.ts"]
+	"include": ["src/**/*.ts", "src/main.test.ts",  "__mocks__/obsidian.ts"]
 }

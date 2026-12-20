@@ -1,5 +1,5 @@
 {
-	"name": "obsidian-sample-plugin",
+	"name": "obsidian-project-datekeeper",
 	"version": "1.0.0",
 	"description": "This is a sample plugin for Obsidian (https://obsidian.md)",
 	"main": "main.js",
@@ -32,6 +32,7 @@
 	},
 	"dependencies": {
 		"@jest/globals": "^30.5.2",
+		"i": "^0.3.7",
 		"jest-environment-jsdom": "^30.5.2"
 	}
 }
