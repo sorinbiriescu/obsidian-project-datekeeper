@@ -454,8 +454,6 @@ export default class ProjectDatesUpdate extends Plugin {
 		for (const file_path of cached_file_paths) {
 			const file_cache: CachedMetadata | null =
 				this.app.metadataCache.getCache(file_path);
-			console.log("mark 1")
-			console.log("file path: ", file_path)
 
 			if (!file_cache || !this.validate_file(file_path, file_cache)) {
 				continue;
@@ -514,7 +512,6 @@ export default class ProjectDatesUpdate extends Plugin {
 				continue;
 			}
 			const deps = links.map((value) => {
-				console.log("TEST, passed link: ", value)
 				const dep_file: TFile | null =
 					this.app.metadataCache.getFirstLinkpathDest(value.link, '');
 
@@ -870,13 +867,13 @@ export default class ProjectDatesUpdate extends Plugin {
 			const { frontmatter, upstream_dep_end_dates } =
 				this.get_frontmatter_dependencies(file_path, file_cache);
 
-			const { start_date, duration_wd, duration_total, end_date } =
+			const result =
 				this.calculate_new_dates(frontmatter, upstream_dep_end_dates);
 
 			const updated_frontmatter: FrontMatterCache = {
-				start_date: start_date?.format('YYYY-MM-DD'),
-				end_date: end_date?.format('YYYY-MM-DD'),
-				duration_wd: duration_wd,
+				start_date: result.start_date?.format('YYYY-MM-DD'),
+				end_date: result.end_date?.format('YYYY-MM-DD'),
+				duration_wd: result.duration_wd,
 				end_to_start: frontmatter.end_to_start as string[],
 			};
 
