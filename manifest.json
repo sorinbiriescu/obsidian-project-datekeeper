@@ -1,11 +1,11 @@
 {
-	"id": "sample-plugin",
-	"name": "Sample Plugin",
-	"version": "1.0.0",
-	"minAppVersion": "1.0.0",
-	"description": "Demonstrates some of the capabilities of the Obsidian API.",
-	"author": "Obsidian",
+	"id": "project-datekeeper",
+	"name": "Project Datekeeper",
+	"version": "0.5.0",
+	"minAppVersion": "1.7.2",
+	"description": "Project dates update handler for automatic project date updates based on duration, dependencies, calendars. etc",
+	"author": "Sorin BIRIESCU",
 	"authorUrl": "https://obsidian.md",
 	"fundingUrl": "https://obsidian.md/pricing",
-	"isDesktopOnly": false
+	"isDesktopOnly": true
 }
