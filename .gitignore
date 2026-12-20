@@ -33,4 +33,5 @@ devenv.*
 # pre-commit
 .pre-commit-config.yaml
 other/jest_example.ts
-src/main.test.ts
+main.test.ts
+__mocks__
