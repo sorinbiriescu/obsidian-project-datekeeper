@@ -19,7 +19,6 @@ const context = await esbuild.context({
 	external: [
 		'obsidian',
 		'electron',
-		'dayjs',
 		'@codemirror/autocomplete',
 		'@codemirror/collab',
 		'@codemirror/commands',
