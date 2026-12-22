@@ -45,12 +45,13 @@ export default class ProjectDatesUpdate extends Plugin {
 		'end_date',
 		'duration_wd',
 		'end_to_start',
+		'tags',
 	];
 	private calendar_folder_path: string = 'CALENDARS';
 	holiday_dates: Set<Dayjs> = new Set();
 	personal_calendar_dates: Map<string, Set<Dayjs>> = new Map();
 	working_days: number[] = [1, 2, 3, 4, 5]; // Sunday = 0
-	tag_filter = null;
+	tag_filter = 'project_phase';
 
 	public dates_audit_results: Map<string, Array<audit_result>> = new Map();
 	public dag_audit_results: Array<string> = [];
@@ -179,6 +180,12 @@ export default class ProjectDatesUpdate extends Plugin {
 		console.debug('Change triggered on file: ', file.path);
 
 		if (!this.validate_file(file.path, cache)) {
+			const has_snapshot = this.snapshots.get(file.path);
+			if (has_snapshot) {
+				this.snapshots.delete(file.path);
+				this.build_dependency_graph();
+				this.build_dependents_graph();
+			}
 			return;
 		}
 
@@ -213,10 +220,9 @@ export default class ProjectDatesUpdate extends Plugin {
 				this.build_dependents_graph();
 
 				this.run_dag_test();
-
-				if (this.dag_lock) {
-					return;
-				}
+			}
+			if (this.dag_lock) {
+				return;
 			}
 
 			const affected_dependents = this.find_affected_files(file.path);
@@ -258,6 +264,7 @@ export default class ProjectDatesUpdate extends Plugin {
 			this.snapshots.set(file.path, prerenamed_file_snapshot);
 			this.build_dependency_graph();
 			this.build_dependents_graph();
+			this.run_dag_test();
 		}
 		return;
 	}
@@ -273,6 +280,7 @@ export default class ProjectDatesUpdate extends Plugin {
 		this.snapshots.delete(file.path);
 		this.build_dependency_graph();
 		this.build_dependents_graph();
+		this.run_dag_test();
 		return;
 	}
 
@@ -474,7 +482,7 @@ export default class ProjectDatesUpdate extends Plugin {
 					} else {
 						console.error('Unknown error:', error);
 					}
-					return;
+					continue;
 				}
 			}
 		}
@@ -513,7 +521,10 @@ export default class ProjectDatesUpdate extends Plugin {
 			}
 			const deps = links.map((value) => {
 				const dep_file: TFile | null =
-					this.app.metadataCache.getFirstLinkpathDest(value.link, '');
+					this.app.metadataCache.getFirstLinkpathDest(
+						value.link,
+						file_path,
+					);
 
 				if (dep_file && typeof dep_file.path === 'string') {
 					console.debug('Found dep file: ', dep_file);
@@ -734,7 +745,7 @@ export default class ProjectDatesUpdate extends Plugin {
 		if (this.tag_filter && !tags.includes(this.tag_filter)) {
 			console.debug('Validation failed on missing tag');
 			this.snapshots.delete(file_path);
-			return;
+			return false;
 		}
 		for (const required_property of this.required_properties) {
 			if (!file_fm_keys.includes(required_property)) {
@@ -773,12 +784,16 @@ export default class ProjectDatesUpdate extends Plugin {
 		const changed = [];
 
 		if (
-			current_frontmatter.start_date !== previous_frontmatter.start_date
+			!current_frontmatter.start_date.isSame(
+				previous_frontmatter.start_date,
+			)
 		) {
 			changed.push('start_date');
 		}
 
-		if (current_frontmatter.end_date !== previous_frontmatter.end_date) {
+		if (
+			!current_frontmatter.end_date.isSame(previous_frontmatter.end_date)
+		) {
 			changed.push('end_date');
 		}
 
@@ -786,6 +801,12 @@ export default class ProjectDatesUpdate extends Plugin {
 			current_frontmatter.duration_wd !== previous_frontmatter.duration_wd
 		) {
 			changed.push('duration_wd');
+		}
+
+		if (
+			current_frontmatter.responsible !== previous_frontmatter.responsible
+		) {
+			changed.push('responsible');
 		}
 
 		if (
@@ -867,8 +888,10 @@ export default class ProjectDatesUpdate extends Plugin {
 			const { frontmatter, upstream_dep_end_dates } =
 				this.get_frontmatter_dependencies(file_path, file_cache);
 
-			const result =
-				this.calculate_new_dates(frontmatter, upstream_dep_end_dates);
+			const result = this.calculate_new_dates(
+				frontmatter,
+				upstream_dep_end_dates,
+			);
 
 			const updated_frontmatter: FrontMatterCache = {
 				start_date: result.start_date?.format('YYYY-MM-DD'),
@@ -879,7 +902,7 @@ export default class ProjectDatesUpdate extends Plugin {
 
 			const current_snapshot = this.snapshots.get(file_path);
 			if (!current_snapshot) {
-				return;
+				continue;
 			}
 			const updated_snapshot = new ProjectPhase(
 				file_path,
@@ -986,11 +1009,10 @@ export default class ProjectDatesUpdate extends Plugin {
 	 * @param file_path - Absolute path to the file to update
 	 */
 	private async update_file(file_path: string) {
+		if (this.dag_lock) return;
 		const cache: CachedMetadata | null =
 			this.app.metadataCache.getCache(file_path);
-		if (!cache) {
-			return;
-		}
+		if (!cache) return;
 
 		const frontmatter: FrontMatterCache = cache.frontmatter ?? {};
 		const upstream_end_dates = this.get_upstream_end_dates(file_path);
@@ -999,9 +1021,7 @@ export default class ProjectDatesUpdate extends Plugin {
 			upstream_end_dates,
 		);
 
-		if (this.is_up_to_date(frontmatter, new_frontmatter)) {
-			return;
-		}
+		if (this.is_up_to_date(frontmatter, new_frontmatter)) return;
 
 		const dependencies: Array<string> =
 			(frontmatter.end_to_start as Array<string>) ?? [];
@@ -1018,7 +1038,11 @@ export default class ProjectDatesUpdate extends Plugin {
 				updated_snapshot_frontmatter,
 			);
 			this.snapshots.set(file_path, updated_snapshot);
-			await this.save_updated_frontmatter(file_path, new_frontmatter);
+			await this.save_updated_frontmatter(
+				file_path,
+				new_frontmatter,
+				updated_snapshot,
+			);
 			this.dates_audit_results.delete(file_path);
 			new Notice(`${file_path} updated`);
 		} catch (error: unknown) {
@@ -1074,23 +1098,41 @@ export default class ProjectDatesUpdate extends Plugin {
 	private async save_updated_frontmatter(
 		file_path: string,
 		new_dates: updated_frontmatter,
-	) {
+		updated_snapshot: ProjectPhase,
+	): Promise<boolean> {
 		const file = this.app.vault.getFileByPath(file_path);
-		if (!file) {
-			return;
-		}
-		const start_str: string = new_dates.start_date.format('YYYY-MM-DD');
-		const end_str: string = new_dates.end_date.format('YYYY-MM-DD');
+		if (!file || this.dag_lock) return false;
 
-		await this.app.fileManager.processFrontMatter(
-			file,
-			(fm: Record<string, string | number>) => {
+		const start_str = new_dates.start_date.format('YYYY-MM-DD');
+		const end_str = new_dates.end_date.format('YYYY-MM-DD');
+		let applied = false;
+		let previous_snapshot: ProjectPhase | undefined;
+
+		try {
+			await this.app.fileManager.processFrontMatter(file, (fm) => {
+				if (this.dag_lock) return;
+
 				fm.start_date = start_str;
+				fm.end_date = end_str;
 				fm.duration_wd = new_dates.duration_wd;
 				fm.duration_total = new_dates.duration_total;
-				fm.end_date = end_str;
-			},
-		);
+
+				previous_snapshot = this.snapshots.get(file_path);
+				this.snapshots.set(file_path, updated_snapshot);
+				applied = true;
+			});
+		} catch (error: unknown) {
+			if (applied && this.snapshots.get(file_path) === updated_snapshot) {
+				if (previous_snapshot) {
+					this.snapshots.set(file_path, previous_snapshot);
+				} else {
+					this.snapshots.delete(file_path);
+				}
+			}
+			throw error;
+		}
+
+		if (!applied) return false;
 
 		await this.wait_for_cache_update(
 			file,
@@ -1098,6 +1140,7 @@ export default class ProjectDatesUpdate extends Plugin {
 			end_str,
 			new_dates.duration_wd,
 		);
+		return true;
 	}
 
 	/**
@@ -1254,7 +1297,10 @@ export default class ProjectDatesUpdate extends Plugin {
 		console.debug('Found dep links: ', links);
 		for (const dep of links) {
 			const dep_file: TFile | null =
-				this.app.metadataCache.getFirstLinkpathDest(dep.link, '');
+				this.app.metadataCache.getFirstLinkpathDest(
+					dep.link,
+					file_path,
+				);
 
 			if (!dep_file) {
 				continue;
@@ -1314,52 +1360,41 @@ export default class ProjectDatesUpdate extends Plugin {
 			'CALC NEW DATES - Loaded personal calendar dates: ',
 			this.personal_calendar_dates,
 		);
-
 		dayjs.setWorkingWeekdays(this.working_days);
-		const holidays_strfmt: Array<string> = Array.from(
-			this.holiday_dates,
-		).map((date_entry) => date_entry.format('YYYY-MM-DD'));
-		dayjs.setHolidays(holidays_strfmt);
 
-		const responsible: string | null =
-			String(frontmatter.responsible) || null;
-		if (responsible) {
-			const responsible_absences: Set<Dayjs> | undefined =
-				this.personal_calendar_dates.get(responsible.toUpperCase());
-			if (responsible_absences) {
-				const extended_nonworking_days: Set<Dayjs> = new Set([
-					...responsible_absences,
-					...this.holiday_dates,
-				]);
-				const extended_nonworking_days_strfmt: Array<string> =
-					Array.from(extended_nonworking_days).map((date_entry) =>
-						date_entry.format('YYYY-MM-DD'),
-					);
-				dayjs.setHolidays(extended_nonworking_days_strfmt);
-			}
-			this.personal_calendar_dates.forEach((value, key, _map) => {
-				if (key === responsible.toUpperCase()) {
-					const extended_nonworking_dates: Set<Dayjs> = new Set([
-						...this.holiday_dates,
-						...value,
-					]);
-					dayjs.setHolidays(
-						Array.from(extended_nonworking_dates).map(
-							(date_entry) => date_entry.format('YYYY-MM-DD'),
-						),
-					);
-				}
-			});
+		// Normalize responsible: handles undefined/null/empty and [[Link|alias]] formats
+		const raw_responsible: unknown = frontmatter.responsible;
+		const responsible_key: string | null =
+			raw_responsible == null || raw_responsible === ''
+				? null
+				: String(raw_responsible)
+						.replace(/^\[\[|\]\]$/g, '')
+						.split('|')[0]
+						.trim()
+						.toUpperCase() || null;
+
+		// Single source of non-working days, deduplicated by formatted string
+		const nonworking = new Set<string>();
+		for (const d of this.holiday_dates)
+			nonworking.add(d.format('YYYY-MM-DD'));
+
+		const absences = responsible_key
+			? this.personal_calendar_dates.get(responsible_key)
+			: undefined;
+		if (absences) {
+			for (const d of absences) nonworking.add(d.format('YYYY-MM-DD'));
 		}
+
+		dayjs.setHolidays(Array.from(nonworking));
 
 		console.debug(
 			'CALC NEW DATES - Loaded holidays: ',
 			dayjs.getHolidays(),
 		);
 
-		const start_date_str: string | null =
-			String(frontmatter.start_date) || null;
-		let start_date: Dayjs = dayjs(start_date_str);
+		const duration_wd = Number(frontmatter.duration_wd);
+		let start_date = dayjs(frontmatter.start_date as string | undefined);
+
 		if (upstream_dep_end_dates.length > 0) {
 			const max_dep_date: Dayjs | null = dayjs.max(
 				upstream_dep_end_dates,
@@ -1368,13 +1403,20 @@ export default class ProjectDatesUpdate extends Plugin {
 				start_date = max_dep_date;
 			}
 		}
+		if (
+			!start_date.isValid() ||
+			!Number.isInteger(duration_wd) ||
+			duration_wd <= 0
+		) {
+			throw new Error('Invalid start_date or duration_wd');
+		}
+
 		if (!start_date.isBusinessDay()) {
 			start_date = start_date.nextBusinessDay();
 		}
 
-		const duration_wd = Number(frontmatter.duration_wd);
 		const end_date = start_date.businessDaysAdd(duration_wd);
-		const duration_total = end_date.diff(start_date, 'days');
+		const duration_total = end_date.diff(start_date, 'days') + 1;
 
 		console.debug('CALC NEW DATES - Calculated new dates: ', {
 			start_date,
@@ -1441,10 +1483,17 @@ export class AsyncQueue {
 
 	private async process(): Promise<void> {
 		this.isProcessing = true;
-		while (this.queue.length > 0) {
-			const task = this.queue.shift()!;
-			await task();
+		try {
+			while (this.queue.length > 0) {
+				const task = this.queue.shift()!;
+				try {
+					await task();
+				} catch (e) {
+					console.error('Queue task failed', e);
+				}
+			}
+		} finally {
+			this.isProcessing = false;
 		}
-		this.isProcessing = false;
 	}
 }

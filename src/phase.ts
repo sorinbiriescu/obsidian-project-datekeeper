@@ -12,6 +12,7 @@ export default class ProjectPhase {
 	end_date: Dayjs = dayjs('1900-01-01');
 	end_date_strfmt: string = '1900-01-01';
 	duration_wd: number = 0;
+	responsible: string = '';
 	end_to_start: string[] = [];
 
 	constructor(file_path: string, file_frontmatter: FrontMatterCache) {
@@ -21,7 +22,9 @@ export default class ProjectPhase {
 			throw new Error(`Project phase has no frontmatter: ${file_path}`);
 		}
 
-		if (Object.prototype.hasOwnProperty.call(file_frontmatter, 'start_date')) {
+		if (
+			Object.prototype.hasOwnProperty.call(file_frontmatter, 'start_date')
+		) {
 			const extracted_start_date: string | null =
 				String(
 					(file_frontmatter as { start_date?: unknown }).start_date,
@@ -39,7 +42,9 @@ export default class ProjectPhase {
 			}
 		}
 
-		if (Object.prototype.hasOwnProperty.call(file_frontmatter, 'end_date')) {
+		if (
+			Object.prototype.hasOwnProperty.call(file_frontmatter, 'end_date')
+		) {
 			const extracted_end_date: string | null =
 				String((file_frontmatter as { end_date?: unknown }).end_date) ||
 				null;
@@ -56,22 +61,38 @@ export default class ProjectPhase {
 			}
 		}
 
-		if (Object.prototype.hasOwnProperty.call(file_frontmatter, 'duration_wd')) {
+		if (
+			Object.prototype.hasOwnProperty.call(
+				file_frontmatter,
+				'duration_wd',
+			)
+		) {
+			const extracted_duration_raw = (
+				file_frontmatter as { duration_wd?: unknown }
+			).duration_wd;
 			const extracted_duration: number | null =
-				Number(
-					(file_frontmatter as { duration_wd?: unknown }).duration_wd,
-				) || null;
+				Number(extracted_duration_raw) || null;
 
-			if (!extracted_duration || extracted_duration <= 0) {
+			// Check if it's a valid number and an integer
+			if (
+				extracted_duration === null ||
+				extracted_duration <= 0 ||
+				!Number.isInteger(extracted_duration)
+			) {
 				throw new Error(
-					`Validation failed for duration for file: ${file_path}`,
+					`Validation failed for duration (must be a positive integer) for file: ${file_path}`,
 				);
 			} else {
 				this.duration_wd = extracted_duration;
 			}
 		}
 
-		if (Object.prototype.hasOwnProperty.call(file_frontmatter, 'end_to_start')) {
+		if (
+			Object.prototype.hasOwnProperty.call(
+				file_frontmatter,
+				'end_to_start',
+			)
+		) {
 			const extracted_end_to_start: string[] | null =
 				(file_frontmatter as { end_to_start?: string[] })
 					.end_to_start || null;
@@ -98,6 +119,28 @@ export default class ProjectPhase {
 				}
 
 				this.end_to_start = extracted_end_to_start;
+			}
+		}
+
+		if (
+			Object.prototype.hasOwnProperty.call(
+				file_frontmatter,
+				'responsible',
+			)
+		) {
+			const extracted_responsible: string | null =
+				String(
+					(file_frontmatter as { responsible?: unknown }).responsible,
+				) || null;
+
+			if (typeof extracted_responsible !== 'string') {
+				throw new Error(
+					`Validation failed on end_to_start entry, not a string, for file: ${file_path}`,
+				);
+			}
+
+			if (extracted_responsible) {
+				this.responsible = extracted_responsible;
 			}
 		}
 	}
