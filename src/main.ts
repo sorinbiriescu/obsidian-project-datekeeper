@@ -1,6 +1,6 @@
 import { Notice, Plugin, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
 import { PMAuditSidebarView, PM_DATES_UPDATE_AUDIT_VIEW } from './audit_view';
-import ProjectPhase from './phase';
+import ProjectPhaseFactory, { ProjectPhase } from './phase';
 
 import type {
 	CachedMetadata,
@@ -62,6 +62,10 @@ export default class ProjectDatesUpdate extends Plugin {
 	dependents_graph: Map<string, string[]> = new Map();
 
 	private updateQueue = new AsyncQueue();
+	private ProjectPhaseFactory: ProjectPhaseFactory = new ProjectPhaseFactory(
+		this.app.metadataCache,
+		this.tag_filter,
+	);
 
 	async onload() {
 		//await this.loadSettings();
@@ -189,12 +193,12 @@ export default class ProjectDatesUpdate extends Plugin {
 			return;
 		}
 
-		const previous_project_phase_snapshot: ProjectPhase | null =
+		const previous_project_phase_snapshot: ProjectPhaseFactory | null =
 			this.snapshots.get(file.path) ?? null;
 
 		try {
-			const current_project_phase_snapshot: ProjectPhase =
-				new ProjectPhase(
+			const current_project_phase_snapshot: ProjectPhaseFactory =
+				new ProjectPhaseFactory(
 					file.path,
 					cache.frontmatter as FrontMatterCache,
 				);
@@ -466,24 +470,10 @@ export default class ProjectDatesUpdate extends Plugin {
 			if (!file_cache || !this.validate_file(file_path, file_cache)) {
 				continue;
 			}
-
-			const file_frontmatter = file_cache.frontmatter ?? null;
-			if (file_frontmatter) {
-				try {
-					const phase_snapshot = new ProjectPhase(
-						file_path,
-						file_frontmatter,
-					);
-					this.snapshots.set(file_path, phase_snapshot);
-				} catch (error: unknown) {
-					this.snapshots.delete(file_path);
-					if (error instanceof Error) {
-						console.error(error.message);
-					} else {
-						console.error('Unknown error:', error);
-					}
-					continue;
-				}
+			const project_phase: ProjectPhase | null = this.ProjectPhaseFactory.generate_project_snapshot(file_path)
+			console.log("AAAAAAAA - generated project_phase:", project_phase)
+			if (project_phase && project_phase.is_valid) {
+				this.snapshots.set(project_phase.file_path, project_phase)
 			}
 		}
 	}
@@ -774,8 +764,8 @@ export default class ProjectDatesUpdate extends Plugin {
 	 *   - changed: Properties with different values between the two states
 	 */
 	private check_frontmatter_differences(
-		current_frontmatter: ProjectPhase,
-		previous_frontmatter: ProjectPhase,
+		current_frontmatter: ProjectPhaseFactory,
+		previous_frontmatter: ProjectPhaseFactory,
 	): string[] {
 		console.debug('Checking differences');
 		console.debug('Received current frontmatter: ', current_frontmatter);
@@ -904,7 +894,7 @@ export default class ProjectDatesUpdate extends Plugin {
 			if (!current_snapshot) {
 				continue;
 			}
-			const updated_snapshot = new ProjectPhase(
+			const updated_snapshot = new ProjectPhaseFactory(
 				file_path,
 				updated_frontmatter,
 			);
@@ -1033,7 +1023,7 @@ export default class ProjectDatesUpdate extends Plugin {
 			end_to_start: dependencies,
 		};
 		try {
-			const updated_snapshot = new ProjectPhase(
+			const updated_snapshot = new ProjectPhaseFactory(
 				file_path,
 				updated_snapshot_frontmatter,
 			);
@@ -1098,7 +1088,7 @@ export default class ProjectDatesUpdate extends Plugin {
 	private async save_updated_frontmatter(
 		file_path: string,
 		new_dates: updated_frontmatter,
-		updated_snapshot: ProjectPhase,
+		updated_snapshot: ProjectPhaseFactory,
 	): Promise<boolean> {
 		const file = this.app.vault.getFileByPath(file_path);
 		if (!file || this.dag_lock) return false;
@@ -1106,7 +1096,7 @@ export default class ProjectDatesUpdate extends Plugin {
 		const start_str = new_dates.start_date.format('YYYY-MM-DD');
 		const end_str = new_dates.end_date.format('YYYY-MM-DD');
 		let applied = false;
-		let previous_snapshot: ProjectPhase | undefined;
+		let previous_snapshot: ProjectPhaseFactory | undefined;
 
 		try {
 			await this.app.fileManager.processFrontMatter(file, (fm) => {
