@@ -1,18 +1,15 @@
 import { Notice, Plugin, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
 import { PMAuditSidebarView, PM_DATES_UPDATE_AUDIT_VIEW } from './audit_view';
-import ProjectPhaseFactory, { ProjectPhase } from './phase';
+import ProjectPhaseFactory, { ProjectPhase, end_to_start_dep } from './phase';
 
-import type {
-	CachedMetadata,
-	FrontMatterCache,
-	FrontmatterLinkCache,
-} from 'obsidian';
+import type { CachedMetadata, FrontMatterCache } from 'obsidian';
 
 declare module 'obsidian' {
 	interface MetadataCache {
 		getCachedFiles(): string[];
 	}
 }
+
 import dayjs, { Dayjs } from 'dayjs';
 import minMax from 'dayjs/plugin/minMax';
 import dayjsBusinessDays from 'dayjs-business-days2';
@@ -27,12 +24,14 @@ interface audit_result {
 	updated_value: string;
 }
 
-interface frontmatter_dependencies {
-	frontmatter: FrontMatterCache;
-	upstream_dep_end_dates: Dayjs[];
+interface ProjectFrontMatter {
+	start_date: string | undefined;
+	end_date: string | undefined;
+	duration_wd: number | undefined;
+	duration_total?: number | undefined;
 }
 
-interface updated_frontmatter {
+export interface updated_frontmatter {
 	start_date: Dayjs;
 	end_date: Dayjs;
 	duration_wd: number;
@@ -193,21 +192,22 @@ export default class ProjectDatesUpdate extends Plugin {
 			return;
 		}
 
-		const previous_project_phase_snapshot: ProjectPhaseFactory | null =
+		const current_project_phase_snapshot: ProjectPhase | null =
 			this.snapshots.get(file.path) ?? null;
 
 		try {
-			const current_project_phase_snapshot: ProjectPhaseFactory =
-				new ProjectPhaseFactory(
-					file.path,
-					cache.frontmatter as FrontMatterCache,
-				);
-			this.snapshots.set(file.path, current_project_phase_snapshot);
+			const updated_project_phase_snapshot: ProjectPhase | null =
+				this.ProjectPhaseFactory.generate_project_snapshot(file.path);
+
+			if (!updated_project_phase_snapshot) {
+				return;
+			}
+
 			const changes: string[] = [];
-			if (previous_project_phase_snapshot) {
+			if (current_project_phase_snapshot) {
 				const change_analysis = this.check_frontmatter_differences(
+					updated_project_phase_snapshot,
 					current_project_phase_snapshot,
-					previous_project_phase_snapshot,
 				);
 				change_analysis.map((value) => changes.push(value));
 			} else {
@@ -218,6 +218,8 @@ export default class ProjectDatesUpdate extends Plugin {
 				console.debug('No changes found for file: ', file.path);
 				return;
 			}
+
+			this.snapshots.set(file.path, updated_project_phase_snapshot);
 
 			if (changes.includes('end_to_start')) {
 				this.build_dependency_graph();
@@ -470,12 +472,44 @@ export default class ProjectDatesUpdate extends Plugin {
 			if (!file_cache || !this.validate_file(file_path, file_cache)) {
 				continue;
 			}
-			const project_phase: ProjectPhase | null = this.ProjectPhaseFactory.generate_project_snapshot(file_path)
-			console.log("AAAAAAAA - generated project_phase:", project_phase)
+			const project_phase: ProjectPhase | null =
+				this.ProjectPhaseFactory.generate_project_snapshot(file_path);
 			if (project_phase && project_phase.is_valid) {
-				this.snapshots.set(project_phase.file_path, project_phase)
+				this.snapshots.set(project_phase.file_path, project_phase);
 			}
 		}
+	}
+
+	private build_dependency_graph(): void {
+		console.debug('GRAPH - Building dependency graph');
+		const graph: Map<string, string[]> = new Map();
+
+		this.snapshots.forEach((snapshot, path, _map) => {
+			const dep_paths: string[] = [];
+
+			const end_to_start_deps = snapshot.end_to_start;
+			if (end_to_start_deps) {
+				end_to_start_deps.forEach((dependency: end_to_start_dep) => {
+					if (
+						Object.prototype.hasOwnProperty.call(
+							dependency,
+							'dependency_path',
+						) &&
+						Object.prototype.hasOwnProperty.call(
+							dependency,
+							'has_valid_tag',
+						) &&
+						dependency.has_valid_tag
+					) {
+						dep_paths.push(dependency.dependency_path);
+					}
+				});
+			}
+			graph.set(path, dep_paths);
+			return;
+		});
+		this.dependency_graph = graph;
+		return;
 	}
 
 	/**
@@ -489,55 +523,55 @@ export default class ProjectDatesUpdate extends Plugin {
 	 * @returns A Map where keys are file paths and values are arrays of dependent file paths.
 	 *          Files with no dependencies are not included in the map.
 	 */
-	private build_dependency_graph(): void {
-		console.debug('GRAPH - Building dependency graph');
-		const graph: Map<string, string[]> = new Map();
-		const snapshot_paths: string[] = Array.from(this.snapshots.keys());
-
-		for (const file_path of snapshot_paths) {
-			const file_cache: CachedMetadata | null =
-				this.app.metadataCache.getCache(file_path);
-
-			const links = file_cache?.frontmatterLinks?.filter((link) =>
-				link.key.startsWith('end_to_start'),
-			);
-
-			if (!links) {
-				console.debug(
-					'Could not find frontmatterLinks on file: ',
-					file_path,
-				);
-				continue;
-			}
-			const deps = links.map((value) => {
-				const dep_file: TFile | null =
-					this.app.metadataCache.getFirstLinkpathDest(
-						value.link,
-						file_path,
-					);
-
-				if (dep_file && typeof dep_file.path === 'string') {
-					console.debug('Found dep file: ', dep_file);
-					return dep_file.path;
-				} else {
-					console.debug(
-						'DEPENDENCY GRAPH - Could not find the file for a dependency link:',
-						value.link,
-					);
-					return null;
-				}
-			});
-			const deps_filtered: string[] = deps.filter(
-				(path): path is string => {
-					return path !== null && snapshot_paths.includes(path);
-				},
-			);
-			graph.set(file_path, deps_filtered);
-		}
-
-		this.dependency_graph = graph;
-		console.debug('GRAPH - Generated dependency graph: ', graph);
-	}
+	// 	private build_dependency_graph(): void {
+	// 		console.debug('GRAPH - Building dependency graph');
+	// 		const graph: Map<string, string[]> = new Map();
+	// 		const snapshot_paths: string[] = Array.from(this.snapshots.keys());
+	//
+	// 		for (const file_path of snapshot_paths) {
+	// 			const file_cache: CachedMetadata | null =
+	// 				this.app.metadataCache.getCache(file_path);
+	//
+	// 			const links = file_cache?.frontmatterLinks?.filter((link) =>
+	// 				link.key.startsWith('end_to_start'),
+	// 			);
+	//
+	// 			if (!links) {
+	// 				console.debug(
+	// 					'Could not find frontmatterLinks on file: ',
+	// 					file_path,
+	// 				);
+	// 				continue;
+	// 			}
+	// 			const deps = links.map((value) => {
+	// 				const dep_file: TFile | null =
+	// 					this.app.metadataCache.getFirstLinkpathDest(
+	// 						value.link,
+	// 						file_path,
+	// 					);
+	//
+	// 				if (dep_file && typeof dep_file.path === 'string') {
+	// 					console.debug('Found dep file: ', dep_file);
+	// 					return dep_file.path;
+	// 				} else {
+	// 					console.debug(
+	// 						'DEPENDENCY GRAPH - Could not find the file for a dependency link:',
+	// 						value.link,
+	// 					);
+	// 					return null;
+	// 				}
+	// 			});
+	// 			const deps_filtered: string[] = deps.filter(
+	// 				(path): path is string => {
+	// 					return path !== null && snapshot_paths.includes(path);
+	// 				},
+	// 			);
+	// 			graph.set(file_path, deps_filtered);
+	// 		}
+	//
+	// 		this.dependency_graph = graph;
+	// 		console.debug('GRAPH - Generated dependency graph: ', graph);
+	// 	}
 
 	/**
 	 * Detects a cycle in a directed graph starting from a given node.
@@ -626,7 +660,10 @@ export default class ProjectDatesUpdate extends Plugin {
 			}
 		}
 		this.dependents_graph = dependents;
-		console.debug('GRAPH - Generated dependents graph');
+		console.debug(
+			'GRAPH - Generated dependents graph',
+			this.dependents_graph,
+		);
 	}
 
 	/**
@@ -764,33 +801,80 @@ export default class ProjectDatesUpdate extends Plugin {
 	 *   - changed: Properties with different values between the two states
 	 */
 	private check_frontmatter_differences(
-		current_frontmatter: ProjectPhaseFactory,
-		previous_frontmatter: ProjectPhaseFactory,
+		current_frontmatter: ProjectPhase,
+		previous_frontmatter: ProjectPhase,
 	): string[] {
 		console.debug('Checking differences');
 		console.debug('Received current frontmatter: ', current_frontmatter);
 		console.debug('Received previous frontmatter', previous_frontmatter);
 
-		const changed = [];
+		const changed: string[] = [];
+
+		if (!current_frontmatter.is_valid) {
+			return changed;
+		}
+		if (
+			current_frontmatter &&
+			previous_frontmatter &&
+			Object.prototype.hasOwnProperty.call(
+				current_frontmatter,
+				'start_date',
+			) &&
+			Object.prototype.hasOwnProperty.call(
+				previous_frontmatter,
+				'start_date',
+			) &&
+			current_frontmatter.start_date &&
+			previous_frontmatter.start_date
+		) {
+			const result = current_frontmatter.start_date.isSame(
+				previous_frontmatter.start_date,
+			);
+			if (!result) {
+				changed.push('start_date');
+			}
+		}
 
 		if (
-			!current_frontmatter.start_date.isSame(
-				previous_frontmatter.start_date,
+			current_frontmatter &&
+			previous_frontmatter &&
+			Object.prototype.hasOwnProperty.call(
+				current_frontmatter,
+				'end_date',
+			) &&
+			Object.prototype.hasOwnProperty.call(
+				previous_frontmatter,
+				'end_date',
+			) &&
+			current_frontmatter.end_date &&
+			previous_frontmatter.end_date
+		) {
+			const result = current_frontmatter.end_date.isSame(
+				previous_frontmatter.end_date,
+			);
+			if (!result) {
+				changed.push('end_date');
+			}
+		}
+
+		if (
+			current_frontmatter &&
+			previous_frontmatter &&
+			Object.prototype.hasOwnProperty.call(
+				current_frontmatter,
+				'duration_wd',
+			) &&
+			Object.prototype.hasOwnProperty.call(
+				previous_frontmatter,
+				'duration_wd',
 			)
 		) {
-			changed.push('start_date');
-		}
-
-		if (
-			!current_frontmatter.end_date.isSame(previous_frontmatter.end_date)
-		) {
-			changed.push('end_date');
-		}
-
-		if (
-			current_frontmatter.duration_wd !== previous_frontmatter.duration_wd
-		) {
-			changed.push('duration_wd');
+			const result =
+				current_frontmatter.duration_wd ===
+				previous_frontmatter.duration_wd;
+			if (!result) {
+				changed.push('duration_wd');
+			}
 		}
 
 		if (
@@ -800,15 +884,42 @@ export default class ProjectDatesUpdate extends Plugin {
 		}
 
 		if (
-			!this.deep_array_equality_check(
-				current_frontmatter.end_to_start,
-				previous_frontmatter.end_to_start,
-			)
+			current_frontmatter &&
+			previous_frontmatter &&
+			current_frontmatter.end_to_start &&
+			previous_frontmatter.end_to_start
 		) {
-			changed.push('end_to_start');
+			const result =
+				this.deep_set_equality_check(
+					current_frontmatter.end_to_start,
+					previous_frontmatter.end_to_start,
+				) ||
+				this.deep_set_equality_check(
+					previous_frontmatter.end_to_start,
+					current_frontmatter.end_to_start,
+				);
+			if (!result) {
+				changed.push('end_to_start');
+			}
 		}
 
 		return changed;
+	}
+
+	private deep_set_equality_check(
+		a: Set<end_to_start_dep>,
+		b: Set<end_to_start_dep>,
+	): boolean {
+		if (a.size !== b.size) return false;
+		for (const item of a) {
+			const found = Array.from(b).find(
+				(b_item) =>
+					b_item.dependency_path === item.dependency_path &&
+					b_item.has_valid_tag === item.has_valid_tag,
+			);
+			if (!found) return false;
+		}
+		return true;
 	}
 
 	private deep_equality_check(
@@ -841,6 +952,108 @@ export default class ProjectDatesUpdate extends Plugin {
 		);
 	}
 
+	private run_audit() {
+		this.snapshots.forEach((current_snapshot) => {
+			const dependencies_end_dates: Set<Dayjs> = new Set();
+			const end_to_start_deps = current_snapshot.end_to_start;
+			if (!end_to_start_deps) {
+				return;
+			}
+			end_to_start_deps.forEach((dependency: end_to_start_dep) => {
+				if (
+					!Object.prototype.hasOwnProperty.call(
+						dependency,
+						'dependency_path',
+					) ||
+					!Object.prototype.hasOwnProperty.call(
+						dependency,
+						'has_valid_tag',
+					) ||
+					!dependency.has_valid_tag
+				) {
+					return;
+				}
+				const dependency_snapshot = this.snapshots.get(
+					dependency.dependency_path,
+				);
+				if (
+					!dependency_snapshot ||
+					!(dependency_snapshot instanceof ProjectPhase) ||
+					!Object.prototype.hasOwnProperty.call(
+						dependency,
+						'end_date',
+					)
+				) {
+					return;
+				}
+				const dependency_end_date = dependency_snapshot.end_date;
+				if (
+					!dependency_end_date ||
+					!(dependency_end_date instanceof Dayjs) ||
+					!dayjs(dependency_end_date).isValid()
+				) {
+					return;
+				}
+				dependencies_end_dates.add(dependency_end_date);
+			});
+
+			const new_dates: updated_frontmatter | null =
+				this.calculate_new_dates(
+					current_snapshot,
+					dependencies_end_dates,
+				);
+
+			if (!new_dates) {
+				return;
+			}
+			const recalculated_snapshot =
+				this.ProjectPhaseFactory.generate_static_project_snapshot(
+					current_snapshot.file_path,
+					new_dates,
+				);
+
+			if (!recalculated_snapshot) {
+				return;
+			}
+			const diff = this.check_frontmatter_differences(
+				current_snapshot,
+				recalculated_snapshot,
+			);
+
+			for (const change of diff) {
+				if (
+					!Object.prototype.hasOwnProperty.call(
+						current_snapshot,
+						change,
+					)
+				) {
+					continue;
+				}
+				const current_value: string = current_snapshot[
+					change
+				] as string;
+				const updated_value: string = recalculated_snapshot[
+					change
+				] as string;
+				const change_audit_result: audit_result = {
+					change_entity: change,
+					current_value: current_value,
+					updated_value: updated_value,
+				};
+
+				this.dates_audit_results.set(current_snapshot.file_path, [
+					change_audit_result,
+				]);
+
+				console.debug(
+					'AUDIT - Difference detected',
+					current_snapshot.file_path,
+					current_snapshot[change],
+					recalculated_snapshot[change],
+				);
+			}
+		});
+	}
 	/**
 	 * Runs an audit on all markdown files in the vault to validate and update date-related frontmatter properties.
 	 *
@@ -861,81 +1074,81 @@ export default class ProjectDatesUpdate extends Plugin {
 	 *
 	 * Results are stored in this.dates_audit_results with file paths as keys.
 	 */
-	private run_audit() {
-		const snapshot_paths: string[] = Array.from(this.snapshots.keys());
-		for (const file_path of snapshot_paths) {
-			console.debug('AUDIT - Auditing file: ', file_path);
-			const file_cache: CachedMetadata | null =
-				this.app.metadataCache.getCache(file_path);
-			if (!file_cache) {
-				console.error(
-					'AUDIT - Could not get file cache for: ',
-					file_path,
-				);
-				continue;
-			}
-
-			const { frontmatter, upstream_dep_end_dates } =
-				this.get_frontmatter_dependencies(file_path, file_cache);
-
-			const result = this.calculate_new_dates(
-				frontmatter,
-				upstream_dep_end_dates,
-			);
-
-			const updated_frontmatter: FrontMatterCache = {
-				start_date: result.start_date?.format('YYYY-MM-DD'),
-				end_date: result.end_date?.format('YYYY-MM-DD'),
-				duration_wd: result.duration_wd,
-				end_to_start: frontmatter.end_to_start as string[],
-			};
-
-			const current_snapshot = this.snapshots.get(file_path);
-			if (!current_snapshot) {
-				continue;
-			}
-			const updated_snapshot = new ProjectPhaseFactory(
-				file_path,
-				updated_frontmatter,
-			);
-
-			const diff = this.check_frontmatter_differences(
-				current_snapshot,
-				updated_snapshot,
-			);
-
-			if (diff.length === 0) {
-				continue;
-			}
-
-			for (const change of diff) {
-				if (
-					!Object.prototype.hasOwnProperty.call(
-						current_snapshot,
-						change,
-					)
-				) {
-					continue;
-				}
-				const current_value: string = String(current_snapshot[change]);
-				const updated_value: string = String(updated_snapshot[change]);
-				const change_audit_result: audit_result = {
-					change_entity: change,
-					current_value: current_value,
-					updated_value: updated_value,
-				};
-
-				this.dates_audit_results.set(file_path, [change_audit_result]);
-
-				console.debug(
-					'AUDIT - Difference detected',
-					file_path,
-					current_snapshot[change],
-					updated_snapshot[change],
-				);
-			}
-		}
-	}
+	// 	private run_audit() {
+	// 		const snapshot_paths: string[] = Array.from(this.snapshots.keys());
+	// 		for (const file_path of snapshot_paths) {
+	// 			console.debug('AUDIT - Auditing file: ', file_path);
+	// 			const file_cache: CachedMetadata | null =
+	// 				this.app.metadataCache.getCache(file_path);
+	// 			if (!file_cache) {
+	// 				console.error(
+	// 					'AUDIT - Could not get file cache for: ',
+	// 					file_path,
+	// 				);
+	// 				continue;
+	// 			}
+	//
+	// 			const { frontmatter, upstream_dep_end_dates } =
+	// 				this.get_frontmatter_dependencies(file_path, file_cache);
+	//
+	// 			const result = this.calculate_new_dates(
+	// 				frontmatter,
+	// 				upstream_dep_end_dates,
+	// 			);
+	//
+	// 			const updated_frontmatter: FrontMatterCache = {
+	// 				start_date: result.start_date?.format('YYYY-MM-DD'),
+	// 				end_date: result.end_date?.format('YYYY-MM-DD'),
+	// 				duration_wd: result.duration_wd,
+	// 				end_to_start: frontmatter.end_to_start as string[],
+	// 			};
+	//
+	// 			const current_snapshot = this.snapshots.get(file_path);
+	// 			if (!current_snapshot) {
+	// 				continue;
+	// 			}
+	// 			const updated_snapshot = new ProjectPhaseFactory(
+	// 				file_path,
+	// 				updated_frontmatter,
+	// 			);
+	//
+	// 			const diff = this.check_frontmatter_differences(
+	// 				current_snapshot,
+	// 				updated_snapshot,
+	// 			);
+	//
+	// 			if (diff.length === 0) {
+	// 				continue;
+	// 			}
+	//
+	// 			for (const change of diff) {
+	// 				if (
+	// 					!Object.prototype.hasOwnProperty.call(
+	// 						current_snapshot,
+	// 						change,
+	// 					)
+	// 				) {
+	// 					continue;
+	// 				}
+	// 				const current_value: string = String(current_snapshot[change]);
+	// 				const updated_value: string = String(updated_snapshot[change]);
+	// 				const change_audit_result: audit_result = {
+	// 					change_entity: change,
+	// 					current_value: current_value,
+	// 					updated_value: updated_value,
+	// 				};
+	//
+	// 				this.dates_audit_results.set(file_path, [change_audit_result]);
+	//
+	// 				console.debug(
+	// 					'AUDIT - Difference detected',
+	// 					file_path,
+	// 					current_snapshot[change],
+	// 					updated_snapshot[change],
+	// 				);
+	// 			}
+	// 		}
+	// 	}
 
 	/**
 	 * Runs a cycle detection test on the dependency graph.
@@ -986,64 +1199,79 @@ export default class ProjectDatesUpdate extends Plugin {
 		return true;
 	}
 
-	/**
-	 * Updates a file's frontmatter with new calculated dates if outdated.
-	 *
-	 * Checks if file exists in metadata cache. If not, exits early.
-	 * Retrieves current frontmatter and upstream end dates.
-	 * Calculates new dates based on current frontmatter and upstream values.
-	 * If dates unchanged, exits early.
-	 * Otherwise saves snapshot of current state, updates frontmatter with new dates,
-	 * cleans up audit results, and shows success notice.
-	 *
-	 * @param file_path - Absolute path to the file to update
-	 */
 	private async update_file(file_path: string) {
-		if (this.dag_lock) return;
-		const cache: CachedMetadata | null =
-			this.app.metadataCache.getCache(file_path);
-		if (!cache) return;
+		console.debug('FILE UPDATE - updating: ', file_path);
+		const dependencies_end_dates: Set<Dayjs> = new Set();
 
-		const frontmatter: FrontMatterCache = cache.frontmatter ?? {};
-		const upstream_end_dates = this.get_upstream_end_dates(file_path);
-		const new_frontmatter: updated_frontmatter = this.calculate_new_dates(
-			frontmatter,
-			upstream_end_dates,
-		);
-
-		if (this.is_up_to_date(frontmatter, new_frontmatter)) return;
-
-		const dependencies: Array<string> =
-			(frontmatter.end_to_start as Array<string>) ?? [];
-		// Snapshot BEFORE writing, so the "changed" event caused by our own write is ignored
-		const updated_snapshot_frontmatter: FrontMatterCache = {
-			start_date: new_frontmatter.start_date.format('YYYY-MM-DD'),
-			end_date: new_frontmatter.end_date.format('YYYY-MM-DD'),
-			duration_wd: new_frontmatter.duration_wd,
-			end_to_start: dependencies,
-		};
-		try {
-			const updated_snapshot = new ProjectPhaseFactory(
-				file_path,
-				updated_snapshot_frontmatter,
-			);
-			this.snapshots.set(file_path, updated_snapshot);
-			await this.save_updated_frontmatter(
-				file_path,
-				new_frontmatter,
-				updated_snapshot,
-			);
-			this.dates_audit_results.delete(file_path);
-			new Notice(`${file_path} updated`);
-		} catch (error: unknown) {
-			this.snapshots.delete(file_path);
-			if (error instanceof Error) {
-				console.error(error.message);
-			} else {
-				console.error('Unknown error:', error);
-			}
+		const current_snapshot = this.snapshots.get(file_path);
+		if (!current_snapshot) {
 			return;
 		}
+
+		const end_to_start_deps = current_snapshot.end_to_start;
+		if (!end_to_start_deps) {
+			return;
+		}
+		end_to_start_deps.forEach((dependency: end_to_start_dep) => {
+			if (
+				!Object.prototype.hasOwnProperty.call(
+					dependency,
+					'dependency_path',
+				) ||
+				!Object.prototype.hasOwnProperty.call(
+					dependency,
+					'has_valid_tag',
+				) ||
+				!dependency.has_valid_tag
+			) {
+				return;
+			}
+
+			const dependency_snapshot = this.snapshots.get(
+				dependency.dependency_path,
+			);
+			if (
+				!dependency_snapshot ||
+				!Object.prototype.hasOwnProperty.call(
+					dependency_snapshot,
+					'end_date',
+				)
+			) {
+				return;
+			}
+
+			const dependency_end_date = dependency_snapshot.end_date;
+			if (!dependency_end_date || !dayjs(dependency_end_date).isValid()) {
+				return;
+			}
+			dependencies_end_dates.add(dependency_end_date);
+		});
+
+		const new_dates: updated_frontmatter | null = this.calculate_new_dates(
+			current_snapshot,
+			dependencies_end_dates,
+		);
+
+		if (!new_dates) {
+			return;
+		}
+
+		const recalculated_snapshot =
+			this.ProjectPhaseFactory.generate_static_project_snapshot(
+				current_snapshot.file_path,
+				new_dates,
+			);
+
+		if (!recalculated_snapshot) {
+			return;
+		}
+
+		await this.save_updated_frontmatter(
+			recalculated_snapshot.file_path,
+			recalculated_snapshot,
+		);
+		this.dates_audit_results.delete(file_path);
+		new Notice(`${file_path} updated`);
 	}
 
 	/**
@@ -1087,30 +1315,41 @@ export default class ProjectDatesUpdate extends Plugin {
 	 */
 	private async save_updated_frontmatter(
 		file_path: string,
-		new_dates: updated_frontmatter,
-		updated_snapshot: ProjectPhaseFactory,
+		updated_snapshot: ProjectPhase,
 	): Promise<boolean> {
 		const file = this.app.vault.getFileByPath(file_path);
 		if (!file || this.dag_lock) return false;
 
-		const start_str = new_dates.start_date.format('YYYY-MM-DD');
-		const end_str = new_dates.end_date.format('YYYY-MM-DD');
 		let applied = false;
-		let previous_snapshot: ProjectPhaseFactory | undefined;
+		let previous_snapshot: ProjectPhase | undefined;
 
 		try {
-			await this.app.fileManager.processFrontMatter(file, (fm) => {
-				if (this.dag_lock) return;
+			await this.app.fileManager.processFrontMatter(
+				file,
+				(fm: unknown) => {
+					if (this.dag_lock) return;
 
-				fm.start_date = start_str;
-				fm.end_date = end_str;
-				fm.duration_wd = new_dates.duration_wd;
-				fm.duration_total = new_dates.duration_total;
+					if (!isProjectFrontMatter(fm)) {
+						throw new Error('Invalid frontmatter structure');
+					}
+					if (updated_snapshot.start_date_strfmt) {
+						fm.start_date = updated_snapshot.start_date_strfmt;
+					}
+					if (updated_snapshot.end_date_strfmt) {
+						fm.end_date = updated_snapshot.end_date_strfmt;
+					}
+					if (updated_snapshot.duration_wd) {
+						fm.duration_wd = updated_snapshot.duration_wd;
+					}
+					if (updated_snapshot.duration_total) {
+						fm.duration_total = updated_snapshot.duration_total;
+					}
 
-				previous_snapshot = this.snapshots.get(file_path);
-				this.snapshots.set(file_path, updated_snapshot);
-				applied = true;
-			});
+					previous_snapshot = this.snapshots.get(file_path);
+					this.snapshots.set(file_path, updated_snapshot);
+					applied = true;
+				},
+			);
 		} catch (error: unknown) {
 			if (applied && this.snapshots.get(file_path) === updated_snapshot) {
 				if (previous_snapshot) {
@@ -1123,13 +1362,6 @@ export default class ProjectDatesUpdate extends Plugin {
 		}
 
 		if (!applied) return false;
-
-		await this.wait_for_cache_update(
-			file,
-			start_str,
-			end_str,
-			new_dates.duration_wd,
-		);
 		return true;
 	}
 
@@ -1234,87 +1466,6 @@ export default class ProjectDatesUpdate extends Plugin {
 	}
 
 	/**
-	 * Extracts frontmatter dependencies from a file's metadata cache.
-	 *
-	 * Scans the frontmatter for links with keys starting with 'end_to_start'
-	 * and collects the end_date values from those linked files' frontmatter.
-	 *
-	 * @param file_path - The target file to analyze
-	 * @param cache - The cached metadata for the file
-	 *
-	 * @returns Object containing:
-	 *   - frontmatter: The file's frontmatter object
-	 *   - upstream_dep_end_dates: Array of dayjs objects representing end dates
-	 *     from upstream dependencies (files linked via 'end_to_start' keys)
-	 *
-	 * @example
-	 * // If file.md has frontmatter:
-	 * // end_to_start: [[other-file]]
-	 * // And other-file.md has frontmatter:
-	 * // end_date: 2024-01-15
-	 * // Result will include dayjs('2024-01-15') in upstream_dep_end_dates
-	 */
-	private get_frontmatter_dependencies(
-		file_path: string,
-		cache: CachedMetadata,
-	): frontmatter_dependencies {
-		console.debug('Received cache to check for deps: ', cache);
-		const frontmatter: FrontMatterCache = cache.frontmatter ?? {};
-		if (!frontmatter) {
-			console.error(
-				'FRONTMATTER DEPS - Could not get the frontmatter for file: ',
-				file_path,
-			);
-		}
-
-		const frontmatter_links: FrontmatterLinkCache[] =
-			cache.frontmatterLinks ?? [];
-		if (!frontmatter_links) {
-			console.error(
-				'FRONTMATTER DEPS - Could not get the frontmatter links for file: ',
-				file_path,
-			);
-		}
-		const links = frontmatter_links.filter((link) =>
-			link.key.startsWith('end_to_start'),
-		);
-
-		const upstream_dep_end_dates: Array<Dayjs> = [];
-		if (!links) {
-			return { frontmatter, upstream_dep_end_dates };
-		}
-
-		console.debug('Found dep links: ', links);
-		for (const dep of links) {
-			const dep_file: TFile | null =
-				this.app.metadataCache.getFirstLinkpathDest(
-					dep.link,
-					file_path,
-				);
-
-			if (!dep_file) {
-				continue;
-			}
-			const dep_file_cache: CachedMetadata | null =
-				this.app.metadataCache.getFileCache(dep_file);
-			if (!dep_file_cache) {
-				continue;
-			}
-			const dep_fm: FrontMatterCache = dep_file_cache.frontmatter ?? {};
-			if (!dep_fm) {
-				continue;
-			}
-			const end_date: string = String(dep_fm.end_date ?? '');
-			if (end_date === '') {
-				continue;
-			}
-			upstream_dep_end_dates.push(dayjs(end_date));
-		}
-
-		return { frontmatter, upstream_dep_end_dates };
-	}
-
-	/**
 	 * Calculates new start and end dates based on frontmatter and upstream dependencies.
 	 *
 	 * Takes the frontmatter containing task metadata and an array of upstream dependency
@@ -1334,10 +1485,10 @@ export default class ProjectDatesUpdate extends Plugin {
 	 *   - end_date: The calculated end date (Dayjs)
 	 */
 	calculate_new_dates(
-		frontmatter: FrontMatterCache,
-		upstream_dep_end_dates: Dayjs[],
-	): updated_frontmatter {
-		console.debug('CALC NEW DATES - Received frontmatter: ', frontmatter);
+		snapshot: ProjectPhase,
+		upstream_dep_end_dates: Set<Dayjs>,
+	): updated_frontmatter | null {
+		console.debug('CALC NEW DATES - Received frontmatter: ', snapshot);
 		console.debug(
 			'CALC NEW DATES - Received deps: ',
 			upstream_dep_end_dates,
@@ -1350,18 +1501,32 @@ export default class ProjectDatesUpdate extends Plugin {
 			'CALC NEW DATES - Loaded personal calendar dates: ',
 			this.personal_calendar_dates,
 		);
+
+		if (
+			!snapshot ||
+			!snapshot.is_valid ||
+			!Object.prototype.hasOwnProperty.call(snapshot, 'start_date') ||
+			!Object.prototype.hasOwnProperty.call(snapshot, 'duration_wd')
+		) {
+			return null;
+		}
 		dayjs.setWorkingWeekdays(this.working_days);
 
-		// Normalize responsible: handles undefined/null/empty and [[Link|alias]] formats
-		const raw_responsible: unknown = frontmatter.responsible;
-		const responsible_key: string | null =
-			raw_responsible == null || raw_responsible === ''
-				? null
-				: String(raw_responsible)
-						.replace(/^\[\[|\]\]$/g, '')
-						.split('|')[0]
-						.trim()
-						.toUpperCase() || null;
+		let responsible_key: string | null = null;
+
+		if (
+			snapshot &&
+			Object.prototype.hasOwnProperty.call(snapshot, 'responsible') &&
+			typeof snapshot.responsible === 'string'
+		) {
+			const responsible: string = snapshot.responsible;
+			responsible_key =
+				responsible
+					.replace(/^\[\[|\]\]$/g, '')
+					.split('|')[0]
+					?.trim()
+					.toUpperCase() || null;
+		}
 
 		// Single source of non-working days, deduplicated by formatted string
 		const nonworking = new Set<string>();
@@ -1382,12 +1547,15 @@ export default class ProjectDatesUpdate extends Plugin {
 			dayjs.getHolidays(),
 		);
 
-		const duration_wd = Number(frontmatter.duration_wd);
-		let start_date = dayjs(frontmatter.start_date as string | undefined);
+		const duration_wd = Number(snapshot.duration_wd);
+		let start_date: Dayjs | null = snapshot.start_date;
 
-		if (upstream_dep_end_dates.length > 0) {
+		if (!start_date) {
+			return null;
+		}
+		if (upstream_dep_end_dates.size > 0) {
 			const max_dep_date: Dayjs | null = dayjs.max(
-				upstream_dep_end_dates,
+				Array.from(upstream_dep_end_dates),
 			);
 			if (max_dep_date && dayjs(max_dep_date).isValid()) {
 				start_date = max_dep_date;
@@ -1406,7 +1574,7 @@ export default class ProjectDatesUpdate extends Plugin {
 		}
 
 		const end_date = start_date.businessDaysAdd(duration_wd);
-		const duration_total = end_date.diff(start_date, 'days') + 1;
+		const duration_total = end_date.diff(start_date, 'days');
 
 		console.debug('CALC NEW DATES - Calculated new dates: ', {
 			start_date,
@@ -1486,4 +1654,8 @@ export class AsyncQueue {
 			this.isProcessing = false;
 		}
 	}
+}
+
+function isProjectFrontMatter(fm: unknown): fm is ProjectFrontMatter {
+	return typeof fm === 'object' && fm !== null;
 }
