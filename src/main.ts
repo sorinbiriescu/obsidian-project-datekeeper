@@ -1,15 +1,3 @@
-import { Notice, Plugin, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
-import { PMAuditSidebarView, PM_DATES_UPDATE_AUDIT_VIEW } from './audit_view';
-import ProjectPhaseFactory, { ProjectPhase, end_to_start_dep } from './phase';
-
-import type { CachedMetadata, FrontMatterCache } from 'obsidian';
-
-declare module 'obsidian' {
-	interface MetadataCache {
-		getCachedFiles(): string[];
-	}
-}
-
 import dayjs, { Dayjs } from 'dayjs';
 import minMax from 'dayjs/plugin/minMax';
 import dayjsBusinessDays from 'dayjs-business-days2';
@@ -18,27 +6,33 @@ dayjs.extend(minMax);
 dayjs.extend(dayjsBusinessDays);
 dayjs.setHolidayFormat(`YYYY-MM-DD`);
 
-interface audit_result {
-	change_entity: string;
-	current_value: string;
-	updated_value: string;
+import {
+	Notice,
+	Plugin,
+	TFile,
+	TFolder,
+	WorkspaceLeaf,
+	CachedMetadata,
+	FrontMatterCache,
+} from 'obsidian';
+
+import { PMAuditSidebarView, PM_DATES_UPDATE_AUDIT_VIEW } from './audit_view';
+import ProjectPhaseFactory, { ProjectPhase } from './models/phase';
+
+import { end_to_start_dep } from './types/shared';
+import {
+	audit_result,
+	ProjectFrontMatter,
+	updated_frontmatter,
+} from './types/main';
+
+declare module 'obsidian' {
+	interface MetadataCache {
+		getCachedFiles(): string[];
+	}
 }
 
-interface ProjectFrontMatter {
-	start_date: string | undefined;
-	end_date: string | undefined;
-	duration_wd: number | undefined;
-	duration_total?: number | undefined;
-}
-
-export interface updated_frontmatter {
-	start_date: Dayjs;
-	end_date: Dayjs;
-	duration_wd: number;
-	duration_total: number;
-}
-
-export default class ProjectDatesUpdate extends Plugin {
+export default class ProjectDatekeeper extends Plugin {
 	private required_properties: string[] = [
 		'start_date',
 		'end_date',
@@ -474,6 +468,7 @@ export default class ProjectDatesUpdate extends Plugin {
 			}
 			const project_phase: ProjectPhase | null =
 				this.ProjectPhaseFactory.generate_project_snapshot(file_path);
+
 			if (project_phase && project_phase.is_valid) {
 				this.snapshots.set(project_phase.file_path, project_phase);
 			}
@@ -511,67 +506,6 @@ export default class ProjectDatesUpdate extends Plugin {
 		this.dependency_graph = graph;
 		return;
 	}
-
-	/**
-	 * Builds a dependency graph from frontmatter links in markdown files.
-	 *
-	 * The graph represents dependencies where each key is a file path and its
-	 * value is an array of file paths that it depends on (via 'end_to_start' frontmatter links).
-	 *
-	 * Skips files that fail validation or have no valid frontmatter links.
-	 *
-	 * @returns A Map where keys are file paths and values are arrays of dependent file paths.
-	 *          Files with no dependencies are not included in the map.
-	 */
-	// 	private build_dependency_graph(): void {
-	// 		console.debug('GRAPH - Building dependency graph');
-	// 		const graph: Map<string, string[]> = new Map();
-	// 		const snapshot_paths: string[] = Array.from(this.snapshots.keys());
-	//
-	// 		for (const file_path of snapshot_paths) {
-	// 			const file_cache: CachedMetadata | null =
-	// 				this.app.metadataCache.getCache(file_path);
-	//
-	// 			const links = file_cache?.frontmatterLinks?.filter((link) =>
-	// 				link.key.startsWith('end_to_start'),
-	// 			);
-	//
-	// 			if (!links) {
-	// 				console.debug(
-	// 					'Could not find frontmatterLinks on file: ',
-	// 					file_path,
-	// 				);
-	// 				continue;
-	// 			}
-	// 			const deps = links.map((value) => {
-	// 				const dep_file: TFile | null =
-	// 					this.app.metadataCache.getFirstLinkpathDest(
-	// 						value.link,
-	// 						file_path,
-	// 					);
-	//
-	// 				if (dep_file && typeof dep_file.path === 'string') {
-	// 					console.debug('Found dep file: ', dep_file);
-	// 					return dep_file.path;
-	// 				} else {
-	// 					console.debug(
-	// 						'DEPENDENCY GRAPH - Could not find the file for a dependency link:',
-	// 						value.link,
-	// 					);
-	// 					return null;
-	// 				}
-	// 			});
-	// 			const deps_filtered: string[] = deps.filter(
-	// 				(path): path is string => {
-	// 					return path !== null && snapshot_paths.includes(path);
-	// 				},
-	// 			);
-	// 			graph.set(file_path, deps_filtered);
-	// 		}
-	//
-	// 		this.dependency_graph = graph;
-	// 		console.debug('GRAPH - Generated dependency graph: ', graph);
-	// 	}
 
 	/**
 	 * Detects a cycle in a directed graph starting from a given node.
@@ -645,11 +579,16 @@ export default class ProjectDatesUpdate extends Plugin {
 	 * Returns a new graph where each key is a dependency and its value is an array of paths
 	 * that depend on it.
 	 *
+	 * Returns only the snapshots that have any dependents to it.
+	 *
 	 * @param graph - The original dependency graph as a Map<string, string[]>
 	 * @returns A new Map<string, string[]> representing the inverted graph
 	 */
 	private build_dependents_graph(): void {
-		console.debug('GRAPH - Building dependents graph');
+		console.debug(
+			'GRAPH - Building dependents graph from: ',
+			this.dependency_graph,
+		);
 		const graph = this.dependency_graph;
 		const dependents = new Map<string, string[]>();
 		for (const [path, deps] of graph) {
@@ -1168,15 +1107,14 @@ export default class ProjectDatesUpdate extends Plugin {
 	private run_dag_test(): boolean {
 		this.dag_lock = true;
 		this.dag_audit_results = [];
-		const graph = this.dependency_graph;
 		const visited = new Set<string>();
 
-		console.debug('Received graph: ', graph);
-		for (const node of graph.keys()) {
+		console.debug('Received graph: ', this.dependency_graph);
+		for (const node of this.dependency_graph.keys()) {
 			if (!visited.has(node)) {
 				const cycle = this.has_cycle(
 					node,
-					graph,
+					this.dependency_graph,
 					visited,
 					new Set<string>(),
 				);
@@ -1274,45 +1212,6 @@ export default class ProjectDatesUpdate extends Plugin {
 		new Notice(`${file_path} updated`);
 	}
 
-	/**
-	 * Checks if frontmatter is up to date with new dates.
-	 *
-	 * Compares normalized start/end dates, duration_wd and duration_total
-	 * between existing frontmatter and new values.
-	 *
-	 * @param frontmatter - Existing frontmatter cache
-	 * @param new_dates - New frontmatter values to compare against
-	 * @returns true if all values match, false otherwise
-	 */
-	private is_up_to_date(
-		frontmatter: FrontMatterCache,
-		new_dates: updated_frontmatter,
-	): boolean {
-		return (
-			normalise_date(frontmatter.start_date as string) ===
-				new_dates.start_date.format('YYYY-MM-DD') &&
-			normalise_date(frontmatter.end_date as string) ===
-				new_dates.end_date.format('YYYY-MM-DD') &&
-			Number(frontmatter.duration_wd) === new_dates.duration_wd &&
-			Number(frontmatter.duration_total) === new_dates.duration_total
-		);
-	}
-
-	/**
-	 * Saves updated frontmatter to a file with new date and duration values.
-	 *
-	 * Updates the file's frontmatter with the provided start/end dates and durations.
-	 * Waits for cache to update after saving.
-	 *
-	 * @param file_path - Path to the file to update
-	 * @param new_dates - Object containing updated frontmatter values:
-	 *   - start_date: Moment date for start date
-	 *   - end_date: Moment date for end date
-	 *   - duration_wd: Duration in working days
-	 *   - duration_total: Total duration
-	 *
-	 * @throws Will silently return if file cannot be found
-	 */
 	private async save_updated_frontmatter(
 		file_path: string,
 		updated_snapshot: ProjectPhase,
@@ -1321,7 +1220,8 @@ export default class ProjectDatesUpdate extends Plugin {
 		if (!file || this.dag_lock) return false;
 
 		let applied = false;
-		let previous_snapshot: ProjectPhase | undefined;
+		const previous_snapshot = this.snapshots.get(file_path);
+		this.snapshots.set(file_path, updated_snapshot);
 
 		try {
 			await this.app.fileManager.processFrontMatter(
@@ -1344,9 +1244,6 @@ export default class ProjectDatesUpdate extends Plugin {
 					if (updated_snapshot.duration_total) {
 						fm.duration_total = updated_snapshot.duration_total;
 					}
-
-					previous_snapshot = this.snapshots.get(file_path);
-					this.snapshots.set(file_path, updated_snapshot);
 					applied = true;
 				},
 			);
@@ -1363,106 +1260,6 @@ export default class ProjectDatesUpdate extends Plugin {
 
 		if (!applied) return false;
 		return true;
-	}
-
-	/**
-	 * Retrieves end dates from upstream dependencies of a given file.
-	 *
-	 * Collects end dates from the frontmatter of all files that depend on the specified path.
-	 * Skips entries without an end_date or with empty values.
-	 *
-	 * @param path - The file path whose upstream dependencies' end dates to fetch
-	 * @returns Array of Dayjs objects representing the end dates from upstream dependencies
-	 */
-	private get_upstream_end_dates(path: string): Dayjs[] {
-		const end_dates: Dayjs[] = [];
-
-		for (const dep_path of this.dependency_graph.get(path) ?? []) {
-			const dep_fm =
-				this.app.metadataCache.getCache(dep_path)?.frontmatter;
-			const end_date: string = String(dep_fm?.end_date ?? '');
-			if (end_date === '') {
-				continue;
-			}
-			end_dates.push(dayjs(end_date));
-		}
-		return end_dates;
-	}
-
-	/**
-	 * Waits for the metadata cache to update with the expected frontmatter values.
-	 *
-	 * Polls the cache at regular intervals until either:
-	 * - The cached frontmatter matches the expected values (start_date, end_date, duration_wd)
-	 * - The maximum number of checks is reached without a match
-	 *
-	 * @param file - The file whose cache is being checked
-	 * @param expected_start - Expected normalized start date string in frontmatter
-	 * @param expected_end - Expected normalized end date string in frontmatter
-	 * @param expected_duration_wd - Expected duration in working days from frontmatter
-	 *
-	 * @returns Promise resolving to:
-	 * - `true` if cache matches expected values within timeout
-	 * - `false` if cache remains stale after all checks
-	 *
-	 * @throws No exceptions thrown directly, but underlying operations may fail
-	 *
-	 * @example
-	 * ```ts
-	 * const updated = await this.wait_for_cache_update(
-	 *   file,
-	 *   "2024-01-01",
-	 *   "2024-01-31",
-	 *   21
-	 * );
-	 * if (!updated) console.warn("Cache update timed out");
-	 * ```
-	 */
-	private async wait_for_cache_update(
-		file: TFile,
-		expected_start: string,
-		expected_end: string,
-		expected_duration_wd: number,
-	): Promise<boolean> {
-		const max_checks = 60; // 60 checks
-		const wait_ms = 50; // 50 ms apart = about 3 seconds max
-
-		for (let check = 1; check <= max_checks; check++) {
-			const cache: CachedMetadata | null =
-				this.app.metadataCache.getFileCache(file);
-
-			if (cache && cache.frontmatter) {
-				const fm: FrontMatterCache = cache.frontmatter;
-
-				const cache_start = normalise_date(fm.start_date as string);
-				const cache_end = normalise_date(fm.end_date as string);
-				const cache_duration_wd = Number(fm.duration_wd);
-
-				if (
-					cache_start === expected_start &&
-					cache_end === expected_end &&
-					cache_duration_wd === expected_duration_wd
-				) {
-					console.debug(
-						'Cache is up to date for file: ',
-						file.path,
-						'- after',
-						check,
-						'checks',
-					);
-					return true;
-				}
-			}
-
-			await sleep_promise(wait_ms);
-		}
-
-		console.warn(
-			'Cache still stale after waiting for file: ',
-			file.path,
-			this.app.metadataCache.getFileCache(file)?.frontmatter,
-		);
-		return false;
 	}
 
 	/**
@@ -1484,7 +1281,7 @@ export default class ProjectDatesUpdate extends Plugin {
 	 *   - duration_total: Total duration in calendar days (number)
 	 *   - end_date: The calculated end date (Dayjs)
 	 */
-	calculate_new_dates(
+	private calculate_new_dates(
 		snapshot: ProjectPhase,
 		upstream_dep_end_dates: Set<Dayjs>,
 	): updated_frontmatter | null {
@@ -1613,19 +1410,6 @@ function parse_cal_string_to_cal_json(cal_content: string): JSON | null {
 	} catch {
 		return null;
 	}
-}
-
-function sleep_promise(ms: number): Promise<void> {
-	return new Promise((resolve) => window.setTimeout(resolve, ms));
-}
-
-// Frontmatter values can come back as a string or as a Date object
-// depending on how the YAML was written. Turn either into "YYYY-MM-DD".
-function normalise_date(value: string) {
-	if (value === null || value === undefined || !dayjs(value).isValid()) {
-		return '';
-	}
-	return dayjs(value).format('YYYY-MM-DD');
 }
 
 export class AsyncQueue {

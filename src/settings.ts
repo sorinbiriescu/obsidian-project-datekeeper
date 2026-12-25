@@ -1,5 +1,5 @@
 import { App, PluginSettingTab, Setting } from 'obsidian';
-import ProjectDatesUpdate from './main';
+import ProjectDatekeeper from './main';
 
 export interface MyPluginSettings {
 	mySetting: string;
@@ -10,9 +10,9 @@ export const DEFAULT_SETTINGS: MyPluginSettings = {
 };
 
 export class SampleSettingTab extends PluginSettingTab {
-	plugin: ProjectDatesUpdate;
+	plugin: ProjectDatekeeper;
 
-	constructor(app: App, plugin: ProjectDatesUpdate) {
+	constructor(app: App, plugin: ProjectDatekeeper) {
 		super(app, plugin);
 		this.plugin = plugin;
 	}

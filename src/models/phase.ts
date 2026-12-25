@@ -1,4 +1,3 @@
-import dayjs, { Dayjs } from 'dayjs';
 import {
 	TFile,
 	CachedMetadata,
@@ -6,28 +5,24 @@ import {
 	FrontmatterLinkCache,
 	MetadataCache,
 } from 'obsidian';
-import customParseFormat from 'dayjs/plugin/customParseFormat';
 
-import {updated_frontmatter} from './main'
+import dayjs, { Dayjs } from 'dayjs';
+import customParseFormat from 'dayjs/plugin/customParseFormat';
 dayjs.extend(customParseFormat);
 
-export interface end_to_start_dep {
-	dependency_path: string;
-	has_valid_tag: boolean;
-}
-
-interface start_date_frontmatter {
-	start_date_strfmt: string;
-	start_date: Dayjs;
-}
-
-interface end_date_frontmatter {
-	end_date_strfmt: string;
-	end_date: Dayjs;
-}
+import { start_date_frontmatter, end_date_frontmatter } from '../types/phase';
+import { updated_frontmatter } from '../types/main';
+import { end_to_start_dep } from '../types/shared';
 
 export class ProjectPhase {
-	[key: string]: string | boolean | string[] | Dayjs | number | null | Set<end_to_start_dep>;
+	[key: string]:
+		| string
+		| boolean
+		| string[]
+		| Dayjs
+		| number
+		| null
+		| Set<end_to_start_dep>;
 	file_path: string;
 
 	is_tag_present: boolean;
@@ -89,7 +84,12 @@ export default class ProjectPhaseFactory {
 		if (!(
 			file_cache &&
 			Object.prototype.hasOwnProperty.call(file_cache, 'frontmatter') &&
-			Object.prototype.hasOwnProperty.call(file_cache, 'frontmatterLinks')
+			file_cache.frontmatter &&
+			Object.prototype.hasOwnProperty.call(
+				file_cache,
+				'frontmatterLinks',
+			) &&
+			file_cache.frontmatterLinks
 		)) {
 			console.debug(
 				'SNAPSHOT - Could not find frontmatter and frontmatterLinks for: ',
@@ -116,7 +116,7 @@ export default class ProjectPhaseFactory {
 				);
 			}
 
-			const start_date_parsing_result =
+			const start_date_parsing_result: start_date_frontmatter | null =
 				this.extract_start_date(frontmatter);
 			if (
 				!start_date_parsing_result ||
@@ -130,7 +130,8 @@ export default class ProjectPhaseFactory {
 				);
 			}
 
-			const end_date_parsing_result = this.extract_end_date(frontmatter);
+			const end_date_parsing_result: end_date_frontmatter | null =
+				this.extract_end_date(frontmatter);
 			if (
 				!end_date_parsing_result ||
 				!end_date_parsing_result.end_date_strfmt ||
@@ -163,6 +164,7 @@ export default class ProjectPhaseFactory {
 			}
 
 			const frontmatter_links = file_cache.frontmatterLinks;
+
 			const end_to_start_path_list = new Set();
 			if (frontmatter_links) {
 				const end_to_start_parsing_result =
@@ -178,8 +180,9 @@ export default class ProjectPhaseFactory {
 						file_path,
 					);
 				} else {
-					end_to_start_parsing_result.forEach((entry: end_to_start_dep) =>
-						end_to_start_path_list.add(entry),
+					end_to_start_parsing_result.forEach(
+						(entry: end_to_start_dep) =>
+							end_to_start_path_list.add(entry),
 					);
 				}
 			}
@@ -201,13 +204,17 @@ export default class ProjectPhaseFactory {
 			const validated_project_phase = this.validate_object(
 				project_phase_snapshot,
 			);
+
 			return validated_project_phase;
 		}
 
-		return null
+		return null;
 	}
 
-	generate_static_project_snapshot(file_path: string, new_dates: updated_frontmatter): ProjectPhase | null {
+	generate_static_project_snapshot(
+		file_path: string,
+		new_dates: updated_frontmatter,
+	): ProjectPhase | null {
 		const file_cache = this.metadata_cache.getCache(file_path);
 
 		if (!(
@@ -254,7 +261,8 @@ export default class ProjectPhaseFactory {
 				);
 			}
 
-			const end_date_parsing_result = this.parse_static_end_date(new_dates);
+			const end_date_parsing_result =
+				this.parse_static_end_date(new_dates);
 			if (
 				!end_date_parsing_result ||
 				!end_date_parsing_result.end_date_strfmt ||
@@ -337,7 +345,7 @@ export default class ProjectPhaseFactory {
 			);
 			return validated_project_phase;
 		}
-		return null
+		return null;
 	}
 
 	private validate_tag(
@@ -394,14 +402,17 @@ export default class ProjectPhaseFactory {
 		}
 	}
 
-	private parse_static_start_date(new_dates: updated_frontmatter):  start_date_frontmatter | null {
+	private parse_static_start_date(
+		new_dates: updated_frontmatter,
+	): start_date_frontmatter | null {
 		if (
 			!Object.prototype.hasOwnProperty.call(new_dates, 'start_date') ||
 			!(new_dates.start_date instanceof dayjs) ||
-			!dayjs(new_dates.start_date).isValid()) {
-			return null
+			!dayjs(new_dates.start_date).isValid()
+		) {
+			return null;
 		}
-		const start_date = new_dates.start_date
+		const start_date = new_dates.start_date;
 		const start_date_strfmt = start_date.format('YYYY-MM-DD');
 		return { start_date_strfmt, start_date };
 	}
@@ -428,13 +439,16 @@ export default class ProjectPhaseFactory {
 		}
 	}
 
-	private parse_static_end_date(new_dates: updated_frontmatter):  end_date_frontmatter | null {
+	private parse_static_end_date(
+		new_dates: updated_frontmatter,
+	): end_date_frontmatter | null {
 		if (
 			!Object.prototype.hasOwnProperty.call(new_dates, 'end_date') ||
-			!dayjs(new_dates.end_date).isValid()) {
-			return null
+			!dayjs(new_dates.end_date).isValid()
+		) {
+			return null;
 		}
-		const end_date = new_dates.end_date
+		const end_date = new_dates.end_date;
 		const end_date_strfmt = end_date.format('YYYY-MM-DD');
 		return { end_date_strfmt, end_date };
 	}
@@ -462,24 +476,33 @@ export default class ProjectPhaseFactory {
 		}
 	}
 
-	private parse_static_duration_wd(new_dates: updated_frontmatter):number | null {
+	private parse_static_duration_wd(
+		new_dates: updated_frontmatter,
+	): number | null {
 		if (
 			!Object.prototype.hasOwnProperty.call(new_dates, 'duration_wd') ||
-			!Number.isInteger(new_dates.duration_wd)) {
-			return null
+			!Number.isInteger(new_dates.duration_wd)
+		) {
+			return null;
 		}
-		const duration = new_dates.duration_wd
-		return duration
+		const duration = new_dates.duration_wd;
+		return duration;
 	}
 
-	private parse_static_duration_total(new_dates: updated_frontmatter):number | null {
+	private parse_static_duration_total(
+		new_dates: updated_frontmatter,
+	): number | null {
 		if (
-			!Object.prototype.hasOwnProperty.call(new_dates, 'duration_total') ||
-			!Number.isInteger(new_dates.duration_total)) {
-			return null
+			!Object.prototype.hasOwnProperty.call(
+				new_dates,
+				'duration_total',
+			) ||
+			!Number.isInteger(new_dates.duration_total)
+		) {
+			return null;
 		}
-		const duration = new_dates.duration_total
-		return duration
+		const duration = new_dates.duration_total;
+		return duration;
 	}
 
 	private extract_end_to_start_dependencies(
@@ -507,9 +530,11 @@ export default class ProjectPhaseFactory {
 					metadata_cache.getFirstLinkpathDest(link.link, file_path);
 
 				if (!dep_file) {
-					return
+					return;
 				}
-				const dep_file_cache: CachedMetadata | null = metadata_cache.getFileCache(dep_file)
+
+				const dep_file_cache: CachedMetadata | null =
+					metadata_cache.getFileCache(dep_file);
 				if (
 					dep_file_cache &&
 					Object.prototype.hasOwnProperty.call(
@@ -526,7 +551,8 @@ export default class ProjectPhaseFactory {
 					);
 					dependencies_paths.add({
 						dependency_path: dep_file.path,
-						has_valid_tag: is_tag_valid});
+						has_valid_tag: is_tag_valid,
+					});
 				}
 				return;
 			}

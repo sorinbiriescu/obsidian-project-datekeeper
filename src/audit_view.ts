@@ -1,12 +1,12 @@
 import { ItemView, WorkspaceLeaf } from 'obsidian';
-import ProjectDatesUpdate from '../src/main';
+import ProjectDatekeeper from '../src/main';
 
 export const PM_DATES_UPDATE_AUDIT_VIEW = 'pm-dates-audit-sidebar-view';
 
 export class PMAuditSidebarView extends ItemView {
-	private plugin: ProjectDatesUpdate;
+	private plugin: ProjectDatekeeper;
 
-	constructor(leaf: WorkspaceLeaf, plugin: ProjectDatesUpdate) {
+	constructor(leaf: WorkspaceLeaf, plugin: ProjectDatekeeper) {
 		super(leaf);
 		this.plugin = plugin;
 	}
