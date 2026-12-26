@@ -12,7 +12,7 @@ dayjs.extend(customParseFormat);
 
 import { start_date_frontmatter, end_date_frontmatter } from '../types/phase';
 import { updated_frontmatter } from '../types/main';
-import { end_to_start_dep } from '../types/shared';
+import { end_to_start_dep, start_to_start_dep } from '../types/shared';
 
 export class ProjectPhase {
 	[key: string]:
@@ -36,6 +36,7 @@ export class ProjectPhase {
 	duration_wd: number | null;
 	duration_total: number | null;
 	end_to_start: Set<end_to_start_dep> | null;
+	start_to_start: Set<start_to_start_dep> | null;
 	responsible: string | null;
 
 	constructor(
@@ -50,6 +51,7 @@ export class ProjectPhase {
 		duration_wd: number | null,
 		duration_total: number | null,
 		end_to_start: Set<end_to_start_dep> | null,
+		start_to_start: Set<start_to_start_dep> | null,
 		responsible: string | null,
 	) {
 		this.file_path = file_path;
@@ -65,6 +67,7 @@ export class ProjectPhase {
 		this.duration_wd = duration_wd;
 		this.duration_total = duration_total;
 		this.end_to_start = end_to_start;
+		this.start_to_start = start_to_start;
 		this.responsible = responsible;
 	}
 }
@@ -187,6 +190,28 @@ export default class ProjectPhaseFactory {
 				}
 			}
 
+			const start_to_start_path_list = new Set();
+			if (frontmatter_links) {
+				const start_to_start_parsing_result =
+					this.extract_start_to_start_dependencies(
+						file_path,
+						frontmatter_links,
+						this.metadata_cache,
+					);
+				if (!start_to_start_parsing_result) {
+					issues_list.push('start_to_start');
+					console.debug(
+						'SNAPSHOT - Failed at parsing frontmatter links for: ',
+						file_path,
+					);
+				} else {
+					start_to_start_parsing_result.forEach((entry) =>
+						start_to_start_path_list.add(entry),
+					);
+				}
+			}
+
+
 			const project_phase_snapshot = new ProjectPhase(
 				file_path,
 				validate_tag,
@@ -199,6 +224,7 @@ export default class ProjectPhaseFactory {
 				duration_parsing_result,
 				null,
 				end_to_start_path_list as Set<end_to_start_dep>,
+				start_to_start_path_list as Set<start_to_start_dep>,
 				responsible_parsing_result,
 			);
 			const validated_project_phase = this.validate_object(
@@ -326,6 +352,27 @@ export default class ProjectPhaseFactory {
 				}
 			}
 
+			const start_to_start_path_list = new Set();
+			if (frontmatter_links) {
+				const start_to_start_parsing_result =
+					this.extract_start_to_start_dependencies(
+						file_path,
+						frontmatter_links,
+						this.metadata_cache,
+					);
+				if (!start_to_start_parsing_result) {
+					issues_list.push('start_to_start');
+					console.debug(
+						'SNAPSHOT - Failed at parsing frontmatter links for: ',
+						file_path,
+					);
+				} else {
+					start_to_start_parsing_result.forEach((entry) =>
+						start_to_start_path_list.add(entry),
+					);
+				}
+			}
+
 			const project_phase_snapshot = new ProjectPhase(
 				file_path,
 				validate_tag,
@@ -338,6 +385,7 @@ export default class ProjectPhaseFactory {
 				duration_wd_parsing_result,
 				duration_total_parsing_result,
 				end_to_start_path_list as Set<end_to_start_dep>,
+				start_to_start_path_list as Set<start_to_start_dep>,
 				responsible_parsing_result,
 			);
 			const validated_project_phase = this.validate_object(
@@ -516,6 +564,63 @@ export default class ProjectPhaseFactory {
 				!Object.prototype.hasOwnProperty.call(link, 'key') ||
 				!Object.prototype.hasOwnProperty.call(link, 'link') ||
 				!link.key.startsWith('end_to_start')
+			) {
+				return;
+			} else {
+				const dependency_unresolved_path: string = link.link;
+				if (
+					!dependency_unresolved_path ||
+					typeof dependency_unresolved_path !== 'string'
+				) {
+					return;
+				}
+				const dep_file: TFile | null =
+					metadata_cache.getFirstLinkpathDest(link.link, file_path);
+
+				if (!dep_file) {
+					return;
+				}
+
+				const dep_file_cache: CachedMetadata | null =
+					metadata_cache.getFileCache(dep_file);
+				if (
+					dep_file_cache &&
+					Object.prototype.hasOwnProperty.call(
+						dep_file_cache,
+						'frontmatter',
+					)
+				) {
+					const dep_file_frontmatter: FrontMatterCache =
+						dep_file_cache.frontmatter as FrontMatterCache;
+					const is_tag_valid = this.validate_tag(
+						dep_file.path,
+						dep_file_frontmatter,
+						this.validation_tag,
+					);
+					dependencies_paths.add({
+						dependency_path: dep_file.path,
+						has_valid_tag: is_tag_valid,
+					});
+				}
+				return;
+			}
+		});
+
+		return dependencies_paths;
+	}
+
+
+	private extract_start_to_start_dependencies(
+		file_path: string,
+		frontmatter_links: FrontmatterLinkCache[],
+		metadata_cache: MetadataCache,
+	): Set<start_to_start_dep> {
+		const dependencies_paths: Set<start_to_start_dep> = new Set();
+		frontmatter_links.forEach((link: FrontmatterLinkCache) => {
+			if (
+				!Object.prototype.hasOwnProperty.call(link, 'key') ||
+				!Object.prototype.hasOwnProperty.call(link, 'link') ||
+				!link.key.startsWith('start_to_start')
 			) {
 				return;
 			} else {

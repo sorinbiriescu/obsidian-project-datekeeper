@@ -37,7 +37,6 @@ export default class ProjectDatekeeper extends Plugin {
 		'start_date',
 		'end_date',
 		'duration_wd',
-		'end_to_start',
 		'tags',
 	];
 	private calendar_folder_path: string = 'CALENDARS';
@@ -894,52 +893,20 @@ export default class ProjectDatekeeper extends Plugin {
 
 	private run_audit() {
 		this.snapshots.forEach((current_snapshot) => {
-			const dependencies_end_dates: Set<Dayjs> = new Set();
 			const end_to_start_deps = current_snapshot.end_to_start;
 			if (!end_to_start_deps) {
 				return;
 			}
-			end_to_start_deps.forEach((dependency: end_to_start_dep) => {
-				if (
-					!Object.prototype.hasOwnProperty.call(
-						dependency,
-						'dependency_path',
-					) ||
-					!Object.prototype.hasOwnProperty.call(
-						dependency,
-						'has_valid_tag',
-					) ||
-					!dependency.has_valid_tag
-				) {
-					return;
-				}
-				const dependency_snapshot = this.snapshots.get(
-					dependency.dependency_path,
-				);
-				if (
-					!dependency_snapshot ||
-					!(dependency_snapshot instanceof ProjectPhase) ||
-					!Object.prototype.hasOwnProperty.call(
-						dependency,
-						'end_date',
-					)
-				) {
-					return;
-				}
-				const dependency_end_date = dependency_snapshot.end_date;
-				if (
-					!dependency_end_date ||
-					!(dependency_end_date instanceof Dayjs) ||
-					!dayjs(dependency_end_date).isValid()
-				) {
-					return;
-				}
-				dependencies_end_dates.add(dependency_end_date);
-			});
+
+			const dependencies_start_dates =
+				this.extract_dependency_start_dates(current_snapshot);
+			const dependencies_end_dates =
+				this.extract_dependency_end_dates(current_snapshot);
 
 			const new_dates: updated_frontmatter | null =
 				this.calculate_new_dates(
 					current_snapshot,
+					dependencies_start_dates,
 					dependencies_end_dates,
 				);
 
@@ -1140,54 +1107,20 @@ export default class ProjectDatekeeper extends Plugin {
 
 	private async update_file(file_path: string) {
 		console.debug('FILE UPDATE - updating: ', file_path);
-		const dependencies_end_dates: Set<Dayjs> = new Set();
 
 		const current_snapshot = this.snapshots.get(file_path);
 		if (!current_snapshot) {
 			return;
 		}
 
-		const end_to_start_deps = current_snapshot.end_to_start;
-		if (!end_to_start_deps) {
-			return;
-		}
-		end_to_start_deps.forEach((dependency: end_to_start_dep) => {
-			if (
-				!Object.prototype.hasOwnProperty.call(
-					dependency,
-					'dependency_path',
-				) ||
-				!Object.prototype.hasOwnProperty.call(
-					dependency,
-					'has_valid_tag',
-				) ||
-				!dependency.has_valid_tag
-			) {
-				return;
-			}
-
-			const dependency_snapshot = this.snapshots.get(
-				dependency.dependency_path,
-			);
-			if (
-				!dependency_snapshot ||
-				!Object.prototype.hasOwnProperty.call(
-					dependency_snapshot,
-					'end_date',
-				)
-			) {
-				return;
-			}
-
-			const dependency_end_date = dependency_snapshot.end_date;
-			if (!dependency_end_date || !dayjs(dependency_end_date).isValid()) {
-				return;
-			}
-			dependencies_end_dates.add(dependency_end_date);
-		});
+		const dependencies_start_dates =
+			this.extract_dependency_start_dates(current_snapshot);
+		const dependencies_end_dates =
+			this.extract_dependency_end_dates(current_snapshot);
 
 		const new_dates: updated_frontmatter | null = this.calculate_new_dates(
 			current_snapshot,
+			dependencies_start_dates,
 			dependencies_end_dates,
 		);
 
@@ -1284,7 +1217,8 @@ export default class ProjectDatekeeper extends Plugin {
 	 */
 	private calculate_new_dates(
 		snapshot: ProjectPhase,
-		upstream_dep_end_dates: Set<Dayjs>,
+		upstream_dep_start_dates: Set<Dayjs> | null,
+		upstream_dep_end_dates: Set<Dayjs> | null,
 	): updated_frontmatter | null {
 		console.debug('CALC NEW DATES - Received frontmatter: ', snapshot);
 		console.debug(
@@ -1351,14 +1285,27 @@ export default class ProjectDatekeeper extends Plugin {
 		if (!start_date) {
 			return null;
 		}
-		if (upstream_dep_end_dates.size > 0) {
-			const max_dep_date: Dayjs | null = dayjs.max(
-				Array.from(upstream_dep_end_dates),
+
+		if (upstream_dep_start_dates && upstream_dep_start_dates.size > 0) {
+			const min_dep_start_date: Dayjs | null = dayjs.min(
+				Array.from(upstream_dep_start_dates),
 			);
-			if (max_dep_date && dayjs(max_dep_date).isValid()) {
-				start_date = max_dep_date;
+
+			if (min_dep_start_date && dayjs(min_dep_start_date).isValid()) {
+				start_date = min_dep_start_date;
 			}
 		}
+
+		if (upstream_dep_end_dates && upstream_dep_end_dates.size > 0) {
+			const max_dep_end_date: Dayjs | null = dayjs.max(
+				Array.from(upstream_dep_end_dates),
+			);
+
+			if (max_dep_end_date && dayjs(max_dep_end_date).isValid()) {
+				start_date = dayjs.max(max_dep_end_date, start_date)
+			}
+		}
+
 		if (
 			!start_date.isValid() ||
 			!Number.isInteger(duration_wd) ||
@@ -1381,6 +1328,101 @@ export default class ProjectDatekeeper extends Plugin {
 			end_date,
 		});
 		return { start_date, duration_wd, duration_total, end_date };
+	}
+
+	private extract_dependency_end_dates(
+		snapshot: ProjectPhase,
+	): Set<Dayjs> | null {
+		const dependencies_end_dates: Set<Dayjs> = new Set();
+		const end_to_start_deps = snapshot.end_to_start;
+		if (!end_to_start_deps) {
+			return null;
+		}
+		end_to_start_deps.forEach((dependency: end_to_start_dep) => {
+			if (
+				!Object.prototype.hasOwnProperty.call(
+					dependency,
+					'dependency_path',
+				) ||
+				!Object.prototype.hasOwnProperty.call(
+					dependency,
+					'has_valid_tag',
+				) ||
+				!dependency.has_valid_tag
+			) {
+				return null;
+			}
+
+			const dependency_snapshot = this.snapshots.get(
+				dependency.dependency_path,
+			);
+			if (
+				!dependency_snapshot ||
+				!Object.prototype.hasOwnProperty.call(
+					dependency_snapshot,
+					'end_date',
+				)
+			) {
+				return null;
+			}
+
+			const dependency_end_date = dependency_snapshot.end_date;
+			if (!dependency_end_date || !dayjs(dependency_end_date).isValid()) {
+				return null;
+			}
+			dependencies_end_dates.add(dependency_end_date);
+		});
+
+		return dependencies_end_dates;
+	}
+
+	private extract_dependency_start_dates(
+		snapshot: ProjectPhase,
+	): Set<Dayjs> | null {
+		const dependencies_start_dates: Set<Dayjs> = new Set();
+		const start_to_start_deps = snapshot.start_to_start;
+		if (!start_to_start_deps) {
+			return null;
+		}
+		start_to_start_deps.forEach((dependency: start_to_start_dep) => {
+			if (
+				!Object.prototype.hasOwnProperty.call(
+					dependency,
+					'dependency_path',
+				) ||
+				!Object.prototype.hasOwnProperty.call(
+					dependency,
+					'has_valid_tag',
+				) ||
+				!dependency.has_valid_tag
+			) {
+				return null;
+			}
+
+			const dependency_snapshot = this.snapshots.get(
+				dependency.dependency_path,
+			);
+			if (
+				!dependency_snapshot ||
+				!Object.prototype.hasOwnProperty.call(
+					dependency_snapshot,
+					'start_date',
+				)
+			) {
+				return null;
+			}
+
+			const dependency_start_date = dependency_snapshot.start_date;
+			if (
+				!dependency_start_date ||
+				!dayjs(dependency_start_date).isValid()
+			) {
+				return null;
+			}
+			dependencies_start_dates.add(dependency_start_date);
+		});
+
+		return dependencies_start_dates;
 	}
 
 	/**
