@@ -260,8 +260,8 @@ export default class ProjectDatekeeper extends Plugin {
 		console.debug('Rename triggered on file: ', file.path);
 		const prerenamed_file_snapshot = this.snapshots.get(oldPath);
 		if (prerenamed_file_snapshot) {
-			this.snapshots.delete(oldPath);
-			this.snapshots.set(file.path, prerenamed_file_snapshot);
+			this.snapshots.clear();
+			this.generate_snapshots();
 			this.build_dependency_graph();
 			this.build_dependents_graph();
 			this.run_dag_test();
@@ -277,7 +277,8 @@ export default class ProjectDatekeeper extends Plugin {
 	 */
 	private ondelete_handler(file: TFile) {
 		console.debug('Delete triggered on file: ', file.path);
-		this.snapshots.delete(file.path);
+		this.snapshots.clear();
+		this.generate_snapshots();
 		this.build_dependency_graph();
 		this.build_dependents_graph();
 		this.run_dag_test();
@@ -1366,7 +1367,7 @@ export default class ProjectDatekeeper extends Plugin {
 			throw new Error('Invalid start_date or duration_wd');
 		}
 
-		if (!start_date.isBusinessDay()) {
+		while (!start_date.isBusinessDay()) {
 			start_date = start_date.nextBusinessDay();
 		}
 
