@@ -19,7 +19,7 @@ import {
 import { PMAuditSidebarView, PM_DATES_UPDATE_AUDIT_VIEW } from './audit_view';
 import ProjectPhaseFactory, { ProjectPhase } from './models/phase';
 
-import { end_to_start_dep } from './types/shared';
+import { start_to_start_dep, end_to_start_dep } from './types/shared';
 import { audit_result, updated_frontmatter } from './types/main';
 import { AsyncQueue } from './models/async_queue';
 import {
@@ -47,8 +47,10 @@ export default class ProjectDatekeeper extends Plugin {
 	tag_filter = 'project_phase';
 
 	snapshots: Map<string, ProjectPhase> = new Map();
-	dependency_graph: Map<string, string[]> = new Map();
-	dependents_graph: Map<string, string[]> = new Map();
+	start_to_start_dependency_graph: Map<string, string[]> = new Map();
+	end_to_start_dependency_graph: Map<string, string[]> = new Map();
+	start_to_start_dependents_graph: Map<string, string[]> = new Map();
+	end_to_start_dependents_graph: Map<string, string[]> = new Map();
 
 	public dates_audit_results: Map<string, Array<audit_result>> = new Map();
 	public dag_audit_results: Array<string> = [];
@@ -65,9 +67,15 @@ export default class ProjectDatekeeper extends Plugin {
 
 		this.app.workspace.onLayoutReady(async () => {
 			this.generate_snapshots();
-			this.build_dependency_graph();
-			this.build_dependents_graph();
+
+			this.build_start_to_start_dependency_graph();
+			this.build_end_to_start_dependency_graph();
+
+			this.build_start_to_start_dependents_graph();
+			this.build_end_to_start_dependents_graph();
+
 			this.run_dag_test();
+
 			await this.load_calendar();
 			this.run_audit();
 			this.refresh_sidebar();
@@ -179,9 +187,7 @@ export default class ProjectDatekeeper extends Plugin {
 		if (!this.validate_file(file.path, cache)) {
 			const has_snapshot = this.snapshots.get(file.path);
 			if (has_snapshot) {
-				this.snapshots.clear();
-				this.build_dependency_graph();
-				this.build_dependents_graph();
+				this.update_dependency_graphs();
 			}
 			return;
 		}
@@ -197,16 +203,10 @@ export default class ProjectDatekeeper extends Plugin {
 				return;
 			}
 
-			const changes: string[] = [];
-			if (previous_project_phase_snapshot) {
-				const change_analysis = this.check_frontmatter_differences(
-					updated_project_phase_snapshot,
-					previous_project_phase_snapshot,
-				);
-				change_analysis.map((value) => changes.push(value));
-			} else {
-				this.required_properties.map((value) => changes.push(value));
-			}
+			const changes = this.analyze_changes(
+				updated_project_phase_snapshot,
+				previous_project_phase_snapshot,
+			);
 
 			if (changes.length === 0) {
 				console.debug('No changes found for file: ', file.path);
@@ -217,16 +217,14 @@ export default class ProjectDatekeeper extends Plugin {
 				changes.includes('end_to_start') ||
 				changes.includes('start_to_start')
 			) {
-				this.snapshots.clear();
-				this.build_dependency_graph();
-				this.build_dependents_graph();
-
+				this.update_dependency_graphs();
 				this.run_dag_test();
 			}
 
 			if (this.dag_lock) {
 				return;
 			}
+
 			this.snapshots.set(file.path, updated_project_phase_snapshot);
 
 			const affected_dependents = this.find_affected_files(file.path);
@@ -243,11 +241,37 @@ export default class ProjectDatekeeper extends Plugin {
 			this.snapshots.delete(file.path);
 			if (error instanceof Error) {
 				console.error(error.message);
-			} else {
-				console.error('Unknown error:', error);
+				return;
 			}
-			return;
 		}
+	}
+
+	private analyze_changes(
+		updatedSnapshot: ProjectPhase,
+		previousSnapshot: ProjectPhase | null,
+	): string[] {
+		const changes: string[] = [];
+		if (previousSnapshot) {
+			const change_analysis = this.check_frontmatter_differences(
+				updatedSnapshot,
+				previousSnapshot,
+			);
+			change_analysis.map((value) => changes.push(value));
+		} else {
+			this.required_properties.map((value) => changes.push(value));
+		}
+		return changes;
+	}
+
+	private update_dependency_graphs(): void {
+		this.snapshots.clear();
+		this.generate_snapshots();
+
+		this.build_start_to_start_dependency_graph();
+		this.build_end_to_start_dependency_graph();
+
+		this.build_start_to_start_dependents_graph();
+		this.build_end_to_start_dependents_graph();
 	}
 
 	/**
@@ -266,8 +290,13 @@ export default class ProjectDatekeeper extends Plugin {
 		if (prerenamed_file_snapshot) {
 			this.snapshots.clear();
 			this.generate_snapshots();
-			this.build_dependency_graph();
-			this.build_dependents_graph();
+
+			this.build_start_to_start_dependency_graph();
+			this.build_end_to_start_dependency_graph();
+
+			this.build_start_to_start_dependents_graph();
+			this.build_end_to_start_dependents_graph();
+
 			this.run_dag_test();
 		}
 		return;
@@ -283,8 +312,13 @@ export default class ProjectDatekeeper extends Plugin {
 		console.debug('Delete triggered on file: ', file.path);
 		this.snapshots.clear();
 		this.generate_snapshots();
-		this.build_dependency_graph();
-		this.build_dependents_graph();
+
+		this.build_start_to_start_dependency_graph();
+		this.build_end_to_start_dependency_graph();
+
+		this.build_start_to_start_dependents_graph();
+		this.build_end_to_start_dependents_graph();
+
 		this.run_dag_test();
 		return;
 	}
@@ -480,8 +514,43 @@ export default class ProjectDatekeeper extends Plugin {
 		}
 	}
 
-	private build_dependency_graph(): void {
-		console.debug('GRAPH - Building dependency graph');
+	private build_start_to_start_dependency_graph(): void {
+		console.debug('GRAPH - Building start_to_start dependency graph');
+		const graph: Map<string, string[]> = new Map();
+
+		console.debug('AAAAA - current snapshots: ', this.snapshots);
+		this.snapshots.forEach((snapshot, path, _map) => {
+			const dep_paths: string[] = [];
+
+			const start_to_start_deps = snapshot.start_to_start;
+			if (start_to_start_deps) {
+				start_to_start_deps.forEach(
+					(dependency: start_to_start_dep) => {
+						if (
+							Object.prototype.hasOwnProperty.call(
+								dependency,
+								'dependency_path',
+							) &&
+							Object.prototype.hasOwnProperty.call(
+								dependency,
+								'has_valid_tag',
+							) &&
+							dependency.has_valid_tag
+						) {
+							dep_paths.push(dependency.dependency_path);
+						}
+					},
+				);
+			}
+			graph.set(path, dep_paths);
+			return;
+		});
+		this.start_to_start_dependency_graph = graph;
+		return;
+	}
+
+	private build_end_to_start_dependency_graph(): void {
+		console.debug('GRAPH - Building end_to_start dependency graph');
 		const graph: Map<string, string[]> = new Map();
 
 		this.snapshots.forEach((snapshot, path, _map) => {
@@ -508,7 +577,7 @@ export default class ProjectDatekeeper extends Plugin {
 			graph.set(path, dep_paths);
 			return;
 		});
-		this.dependency_graph = graph;
+		this.end_to_start_dependency_graph = graph;
 		return;
 	}
 
@@ -577,24 +646,12 @@ export default class ProjectDatekeeper extends Plugin {
 		return null;
 	}
 
-	/**
-	 * Inverts a dependency graph so dependents become keys and dependencies become values.
-	 *
-	 * Takes a graph where each key is a path and its value is an array of dependencies.
-	 * Returns a new graph where each key is a dependency and its value is an array of paths
-	 * that depend on it.
-	 *
-	 * Returns only the snapshots that have any dependents to it.
-	 *
-	 * @param graph - The original dependency graph as a Map<string, string[]>
-	 * @returns A new Map<string, string[]> representing the inverted graph
-	 */
-	private build_dependents_graph(): void {
+	private build_end_to_start_dependents_graph(): void {
 		console.debug(
-			'GRAPH - Building dependents graph from: ',
-			this.dependency_graph,
+			'GRAPH - Building end_to_start dependents graph from: ',
+			this.end_to_start_dependency_graph,
 		);
-		const graph = this.dependency_graph;
+		const graph = this.end_to_start_dependency_graph;
 		const dependents = new Map<string, string[]>();
 		for (const [path, deps] of graph) {
 			for (const dep of deps) {
@@ -603,10 +660,31 @@ export default class ProjectDatekeeper extends Plugin {
 				dependents.set(dep, list);
 			}
 		}
-		this.dependents_graph = dependents;
+		this.end_to_start_dependents_graph = dependents;
 		console.debug(
 			'GRAPH - Generated dependents graph',
-			this.dependents_graph,
+			this.end_to_start_dependents_graph,
+		);
+	}
+
+	private build_start_to_start_dependents_graph(): void {
+		console.debug(
+			'GRAPH - Building start_to_start dependents graph from: ',
+			this.start_to_start_dependency_graph,
+		);
+		const graph = this.start_to_start_dependency_graph;
+		const dependents = new Map<string, string[]>();
+		for (const [path, deps] of graph) {
+			for (const dep of deps) {
+				const list = dependents.get(dep) ?? [];
+				list.push(path);
+				dependents.set(dep, list);
+			}
+		}
+		this.start_to_start_dependents_graph = dependents;
+		console.debug(
+			'GRAPH - Generated dependents graph',
+			this.start_to_start_dependents_graph,
 		);
 	}
 
@@ -627,17 +705,33 @@ export default class ProjectDatekeeper extends Plugin {
 	 */
 	private find_affected_files(start_path: string): Set<string> {
 		const affected: Set<string> = new Set([start_path]);
-		const to_visit: string[] = [start_path];
 
-		while (to_visit.length > 0) {
-			const current = to_visit.pop() as string;
-			for (const dependent of this.dependents_graph.get(current) ?? []) {
+		const end_to_start_to_visit: string[] = [start_path];
+		while (end_to_start_to_visit.length > 0) {
+			const current = end_to_start_to_visit.pop() as string;
+			for (const dependent of this.end_to_start_dependents_graph.get(
+				current,
+			) ?? []) {
 				if (!affected.has(dependent)) {
 					affected.add(dependent);
-					to_visit.push(dependent);
+					end_to_start_to_visit.push(dependent);
 				}
 			}
 		}
+
+		const start_to_start_to_visit: string[] = [start_path];
+		while (start_to_start_to_visit.length > 0) {
+			const current = start_to_start_to_visit.pop() as string;
+			for (const dependent of this.start_to_start_dependents_graph.get(
+				current,
+			) ?? []) {
+				if (!affected.has(dependent)) {
+					affected.add(dependent);
+					start_to_start_to_visit.push(dependent);
+				}
+			}
+		}
+
 		return affected;
 	}
 
@@ -652,7 +746,10 @@ export default class ProjectDatekeeper extends Plugin {
 	 * @returns Array of file paths sorted in dependency-resolved order
 	 */
 	private sort_affected_files(affected_list: Set<string>): string[] {
-		const dependency_graph = this.dependency_graph;
+		const end_to_start_dependency_graph =
+			this.end_to_start_dependency_graph;
+		const start_to_start_dependency_graph =
+			this.start_to_start_dependency_graph;
 		const visited = new Set<string>();
 		const order: string[] = [];
 
@@ -660,7 +757,13 @@ export default class ProjectDatekeeper extends Plugin {
 			if (visited.has(path)) return;
 			visited.add(path);
 
-			for (const dep of dependency_graph.get(path) ?? []) {
+			for (const dep of end_to_start_dependency_graph.get(path) ?? []) {
+				if (affected_list.has(dep)) {
+					visit(dep);
+				}
+			}
+
+			for (const dep of start_to_start_dependency_graph.get(path) ?? []) {
 				if (affected_list.has(dep)) {
 					visit(dep);
 				}
@@ -715,13 +818,11 @@ export default class ProjectDatekeeper extends Plugin {
 
 		if (this.tag_filter && !tags.includes(this.tag_filter)) {
 			console.debug('Validation failed on missing tag');
-			this.snapshots.delete(file_path);
 			return false;
 		}
 		for (const required_property of this.required_properties) {
 			if (!file_fm_keys.includes(required_property)) {
 				console.debug('Validation failed on missing required property');
-				this.snapshots.delete(file_path);
 				return false;
 			}
 		}
@@ -847,6 +948,26 @@ export default class ProjectDatekeeper extends Plugin {
 			}
 		}
 
+		if (
+			updated_frontmatter &&
+			previous_frontmatter &&
+			updated_frontmatter.start_to_start &&
+			previous_frontmatter.start_to_start
+		) {
+			const result =
+				this.deep_set_equality_check(
+					updated_frontmatter.start_to_start,
+					previous_frontmatter.start_to_start,
+				) ||
+				this.deep_set_equality_check(
+					previous_frontmatter.start_to_start,
+					updated_frontmatter.start_to_start,
+				);
+			if (!result) {
+				changed.push('start_to_start');
+			}
+		}
+
 		return changed;
 	}
 
@@ -897,20 +1018,21 @@ export default class ProjectDatekeeper extends Plugin {
 	}
 
 	private run_audit() {
-		this.snapshots.forEach((current_snapshot) => {
-			const end_to_start_deps = current_snapshot.end_to_start;
+		this.snapshots.forEach((current_saved_snapshot) => {
+			const end_to_start_deps = current_saved_snapshot.end_to_start;
 			if (!end_to_start_deps) {
 				return;
 			}
 
 			const dependencies_start_dates =
-				this.extract_dependency_start_dates(current_snapshot);
-			const dependencies_end_dates =
-				this.extract_dependency_end_dates(current_snapshot);
+				this.extract_dependency_start_dates(current_saved_snapshot);
+			const dependencies_end_dates = this.extract_dependency_end_dates(
+				current_saved_snapshot,
+			);
 
 			const new_dates: updated_frontmatter | null =
 				this.calculate_new_dates(
-					current_snapshot,
+					current_saved_snapshot,
 					dependencies_start_dates,
 					dependencies_end_dates,
 				);
@@ -920,7 +1042,7 @@ export default class ProjectDatekeeper extends Plugin {
 			}
 			const recalculated_snapshot =
 				this.ProjectPhaseFactory.generate_static_project_snapshot(
-					current_snapshot.file_path,
+					current_saved_snapshot.file_path,
 					new_dates,
 				);
 
@@ -928,20 +1050,20 @@ export default class ProjectDatekeeper extends Plugin {
 				return;
 			}
 			const diff = this.check_frontmatter_differences(
-				current_snapshot,
+				current_saved_snapshot,
 				recalculated_snapshot,
 			);
 
 			for (const change of diff) {
 				if (
 					!Object.prototype.hasOwnProperty.call(
-						current_snapshot,
+						current_saved_snapshot,
 						change,
 					)
 				) {
 					continue;
 				}
-				const current_value: string = current_snapshot[
+				const current_value: string = current_saved_snapshot[
 					change
 				] as string;
 				const updated_value: string = recalculated_snapshot[
@@ -953,114 +1075,19 @@ export default class ProjectDatekeeper extends Plugin {
 					updated_value: updated_value,
 				};
 
-				this.dates_audit_results.set(current_snapshot.file_path, [
+				this.dates_audit_results.set(current_saved_snapshot.file_path, [
 					change_audit_result,
 				]);
 
 				console.debug(
 					'AUDIT - Difference detected',
-					current_snapshot.file_path,
-					current_snapshot[change],
+					current_saved_snapshot.file_path,
+					current_saved_snapshot[change],
 					recalculated_snapshot[change],
 				);
 			}
 		});
 	}
-	/**
-	 * Runs an audit on all markdown files in the vault to validate and update date-related frontmatter properties.
-	 *
-	 * Process:
-	 * 1. Retrieves all markdown files from the vault
-	 * 2. For each file:
-	 *    - Gets file cache metadata
-	 *    - Validates file structure and required fields
-	 *    - Extracts frontmatter dependencies and calculates new dates
-	 *    - Compares current frontmatter with calculated values
-	 *    - Records any differences in the audit results
-	 *
-	 * The audit tracks changes to:
-	 * - start_date
-	 * - end_date
-	 * - duration_wd (working days)
-	 * - duration_total (total days)
-	 *
-	 * Results are stored in this.dates_audit_results with file paths as keys.
-	 */
-	// 	private run_audit() {
-	// 		const snapshot_paths: string[] = Array.from(this.snapshots.keys());
-	// 		for (const file_path of snapshot_paths) {
-	// 			console.debug('AUDIT - Auditing file: ', file_path);
-	// 			const file_cache: CachedMetadata | null =
-	// 				this.app.metadataCache.getCache(file_path);
-	// 			if (!file_cache) {
-	// 				console.error(
-	// 					'AUDIT - Could not get file cache for: ',
-	// 					file_path,
-	// 				);
-	// 				continue;
-	// 			}
-	//
-	// 			const { frontmatter, upstream_dep_end_dates } =
-	// 				this.get_frontmatter_dependencies(file_path, file_cache);
-	//
-	// 			const result = this.calculate_new_dates(
-	// 				frontmatter,
-	// 				upstream_dep_end_dates,
-	// 			);
-	//
-	// 			const updated_frontmatter: FrontMatterCache = {
-	// 				start_date: result.start_date?.format('YYYY-MM-DD'),
-	// 				end_date: result.end_date?.format('YYYY-MM-DD'),
-	// 				duration_wd: result.duration_wd,
-	// 				end_to_start: frontmatter.end_to_start as string[],
-	// 			};
-	//
-	// 			const current_snapshot = this.snapshots.get(file_path);
-	// 			if (!current_snapshot) {
-	// 				continue;
-	// 			}
-	// 			const updated_snapshot = new ProjectPhaseFactory(
-	// 				file_path,
-	// 				updated_frontmatter,
-	// 			);
-	//
-	// 			const diff = this.check_frontmatter_differences(
-	// 				current_snapshot,
-	// 				updated_snapshot,
-	// 			);
-	//
-	// 			if (diff.length === 0) {
-	// 				continue;
-	// 			}
-	//
-	// 			for (const change of diff) {
-	// 				if (
-	// 					!Object.prototype.hasOwnProperty.call(
-	// 						current_snapshot,
-	// 						change,
-	// 					)
-	// 				) {
-	// 					continue;
-	// 				}
-	// 				const current_value: string = String(current_snapshot[change]);
-	// 				const updated_value: string = String(updated_snapshot[change]);
-	// 				const change_audit_result: audit_result = {
-	// 					change_entity: change,
-	// 					current_value: current_value,
-	// 					updated_value: updated_value,
-	// 				};
-	//
-	// 				this.dates_audit_results.set(file_path, [change_audit_result]);
-	//
-	// 				console.debug(
-	// 					'AUDIT - Difference detected',
-	// 					file_path,
-	// 					current_snapshot[change],
-	// 					updated_snapshot[change],
-	// 				);
-	// 			}
-	// 		}
-	// 	}
 
 	/**
 	 * Runs a cycle detection test on the dependency graph.
@@ -1080,27 +1107,61 @@ export default class ProjectDatekeeper extends Plugin {
 	private run_dag_test(): boolean {
 		this.dag_lock = true;
 		this.dag_audit_results = [];
-		const visited = new Set<string>();
 
-		console.debug('Received graph: ', this.dependency_graph);
-		for (const node of this.dependency_graph.keys()) {
-			if (!visited.has(node)) {
-				const cycle = this.has_cycle(
-					node,
-					this.dependency_graph,
-					visited,
-					new Set<string>(),
-				);
-				if (cycle) {
-					console.debug('Cycle detected: ', cycle);
-					this.dag_audit_results.push(String(cycle.join(' > ')));
-					this.refresh_sidebar();
-					new Notice(
-						`⛔ Circular dependency detected. \nCheck audit sidebar for more info !`,
-						10000,
+		console.debug(
+			'Received end_to_start graph: ',
+			this.end_to_start_dependency_graph,
+		);
+		if (this.end_to_start_dependency_graph.size > 0) {
+			const visited_end_to_start = new Set<string>();
+			for (const node of this.end_to_start_dependency_graph.keys()) {
+				if (!visited_end_to_start.has(node)) {
+					const cycle = this.has_cycle(
+						node,
+						this.end_to_start_dependency_graph,
+						visited_end_to_start,
+						new Set<string>(),
 					);
+					if (cycle) {
+						console.debug('Cycle end_to_start detected: ', cycle);
+						this.dag_audit_results.push(String(cycle.join(' > ')));
+						this.refresh_sidebar();
+						new Notice(
+							`⛔ Circular end_to_start dependency detected. \nCheck audit sidebar for more info !`,
+							10000,
+						);
 
-					return false;
+						return false;
+					}
+				}
+			}
+		}
+
+		console.debug(
+			'Received start_to_start graph: ',
+			this.start_to_start_dependency_graph,
+		);
+		if (this.start_to_start_dependency_graph.size > 0) {
+			const visited_start_to_start = new Set<string>();
+			for (const node of this.start_to_start_dependency_graph.keys()) {
+				if (!visited_start_to_start.has(node)) {
+					const cycle = this.has_cycle(
+						node,
+						this.start_to_start_dependency_graph,
+						visited_start_to_start,
+						new Set<string>(),
+					);
+					if (cycle) {
+						console.debug('Cycle start_to_start detected: ', cycle);
+						this.dag_audit_results.push(String(cycle.join(' > ')));
+						this.refresh_sidebar();
+						new Notice(
+							`⛔ Circular start_to_start dependency detected. \nCheck audit sidebar for more info !`,
+							10000,
+						);
+
+						return false;
+					}
 				}
 			}
 		}
@@ -1123,32 +1184,38 @@ export default class ProjectDatekeeper extends Plugin {
 		const dependencies_end_dates =
 			this.extract_dependency_end_dates(current_snapshot);
 
-		const new_dates: updated_frontmatter | null = this.calculate_new_dates(
-			current_snapshot,
-			dependencies_start_dates,
-			dependencies_end_dates,
-		);
+		try {
+			const new_dates: updated_frontmatter | null =
+				this.calculate_new_dates(
+					current_snapshot,
+					dependencies_start_dates,
+					dependencies_end_dates,
+				);
 
-		if (!new_dates) {
-			return;
-		}
+			if (!new_dates) {
+				return;
+			}
 
-		const recalculated_snapshot =
-			this.ProjectPhaseFactory.generate_static_project_snapshot(
-				current_snapshot.file_path,
-				new_dates,
+			const recalculated_snapshot =
+				this.ProjectPhaseFactory.generate_static_project_snapshot(
+					current_snapshot.file_path,
+					new_dates,
+				);
+
+			if (!recalculated_snapshot) {
+				return;
+			}
+
+			await this.save_updated_frontmatter(
+				recalculated_snapshot.file_path,
+				recalculated_snapshot,
 			);
-
-		if (!recalculated_snapshot) {
+			this.dates_audit_results.delete(file_path);
+			new Notice(`${file_path} updated`);
+		} catch (error) {
+			console.error('Error updating file:', error);
 			return;
 		}
-
-		await this.save_updated_frontmatter(
-			recalculated_snapshot.file_path,
-			recalculated_snapshot,
-		);
-		this.dates_audit_results.delete(file_path);
-		new Notice(`${file_path} updated`);
 	}
 
 	private async save_updated_frontmatter(
@@ -1388,11 +1455,12 @@ export default class ProjectDatekeeper extends Plugin {
 	private extract_dependency_start_dates(
 		snapshot: ProjectPhase,
 	): Set<Dayjs> | null {
-		const dependencies_start_dates: Set<Dayjs> = new Set();
 		const start_to_start_deps = snapshot.start_to_start;
 		if (!start_to_start_deps) {
 			return null;
 		}
+
+		const dependencies_start_dates: Set<Dayjs> = new Set();
 		start_to_start_deps.forEach((dependency: start_to_start_dep) => {
 			if (
 				!Object.prototype.hasOwnProperty.call(

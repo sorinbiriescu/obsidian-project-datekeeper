@@ -211,7 +211,6 @@ export default class ProjectPhaseFactory {
 				}
 			}
 
-
 			const project_phase_snapshot = new ProjectPhase(
 				file_path,
 				validate_tag,
@@ -406,11 +405,13 @@ export default class ProjectPhaseFactory {
 		}
 
 		const tags: string[] | null = (frontmatter.tags as string[]) || null;
-		if (tags && tags.length !== 0 && tags.includes(validation_tag)) {
-			return true;
-		} else {
-			return false;
+		if (tags && tags.length !== 0) {
+			const test_result = tags.filter((tag) => tag === validation_tag);
+			if (test_result.length > 0) {
+				return true;
+			}
 		}
+		return false;
 	}
 
 	private validate_object(project_phase_obj: ProjectPhase): ProjectPhase {
@@ -608,7 +609,6 @@ export default class ProjectPhaseFactory {
 
 		return dependencies_paths;
 	}
-
 
 	private extract_start_to_start_dependencies(
 		file_path: string,
