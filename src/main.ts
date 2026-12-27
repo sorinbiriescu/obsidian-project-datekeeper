@@ -20,11 +20,12 @@ import { PMAuditSidebarView, PM_DATES_UPDATE_AUDIT_VIEW } from './audit_view';
 import ProjectPhaseFactory, { ProjectPhase } from './models/phase';
 
 import { end_to_start_dep } from './types/shared';
+import { audit_result, updated_frontmatter } from './types/main';
+import { AsyncQueue } from './models/async_queue';
 import {
-	audit_result,
-	ProjectFrontMatter,
-	updated_frontmatter,
-} from './types/main';
+	parse_cal_string_to_cal_json,
+	isProjectFrontMatter,
+} from './utils/utils';
 
 declare module 'obsidian' {
 	interface MetadataCache {
@@ -45,13 +46,13 @@ export default class ProjectDatekeeper extends Plugin {
 	working_days: number[] = [1, 2, 3, 4, 5]; // Sunday = 0
 	tag_filter = 'project_phase';
 
-	public dates_audit_results: Map<string, Array<audit_result>> = new Map();
-	public dag_audit_results: Array<string> = [];
-	public dag_lock: boolean = true;
-
 	snapshots: Map<string, ProjectPhase> = new Map();
 	dependency_graph: Map<string, string[]> = new Map();
 	dependents_graph: Map<string, string[]> = new Map();
+
+	public dates_audit_results: Map<string, Array<audit_result>> = new Map();
+	public dag_audit_results: Array<string> = [];
+	public dag_lock: boolean = true;
 
 	private updateQueue = new AsyncQueue();
 	private ProjectPhaseFactory: ProjectPhaseFactory = new ProjectPhaseFactory(
@@ -178,14 +179,14 @@ export default class ProjectDatekeeper extends Plugin {
 		if (!this.validate_file(file.path, cache)) {
 			const has_snapshot = this.snapshots.get(file.path);
 			if (has_snapshot) {
-				this.snapshots.delete(file.path);
+				this.snapshots.clear();
 				this.build_dependency_graph();
 				this.build_dependents_graph();
 			}
 			return;
 		}
 
-		const current_project_phase_snapshot: ProjectPhase | null =
+		const previous_project_phase_snapshot: ProjectPhase | null =
 			this.snapshots.get(file.path) ?? null;
 
 		try {
@@ -197,10 +198,10 @@ export default class ProjectDatekeeper extends Plugin {
 			}
 
 			const changes: string[] = [];
-			if (current_project_phase_snapshot) {
+			if (previous_project_phase_snapshot) {
 				const change_analysis = this.check_frontmatter_differences(
 					updated_project_phase_snapshot,
-					current_project_phase_snapshot,
+					previous_project_phase_snapshot,
 				);
 				change_analysis.map((value) => changes.push(value));
 			} else {
@@ -212,17 +213,21 @@ export default class ProjectDatekeeper extends Plugin {
 				return;
 			}
 
-			this.snapshots.set(file.path, updated_project_phase_snapshot);
-
-			if (changes.includes('end_to_start')) {
+			if (
+				changes.includes('end_to_start') ||
+				changes.includes('start_to_start')
+			) {
+				this.snapshots.clear();
 				this.build_dependency_graph();
 				this.build_dependents_graph();
 
 				this.run_dag_test();
 			}
+
 			if (this.dag_lock) {
 				return;
 			}
+			this.snapshots.set(file.path, updated_project_phase_snapshot);
 
 			const affected_dependents = this.find_affected_files(file.path);
 			console.debug('affected dependents: ', affected_dependents);
@@ -732,7 +737,7 @@ export default class ProjectDatekeeper extends Plugin {
 	 * compared to a previous state. Handles primitive values (strings, numbers),
 	 * arrays, and nested structures through deep equality checks.
 	 *
-	 * @param current_frontmatter - The current frontmatter cache to compare against
+	 * @param updated_frontmatter - The current frontmatter cache to compare against
 	 * @param previous_frontmatter - The previous frontmatter cache state
 	 * @returns Object containing three arrays:
 	 *   - added: Properties present in current but not in previous
@@ -740,33 +745,33 @@ export default class ProjectDatekeeper extends Plugin {
 	 *   - changed: Properties with different values between the two states
 	 */
 	private check_frontmatter_differences(
-		current_frontmatter: ProjectPhase,
+		updated_frontmatter: ProjectPhase,
 		previous_frontmatter: ProjectPhase,
 	): string[] {
 		console.debug('Checking differences');
-		console.debug('Received current frontmatter: ', current_frontmatter);
+		console.debug('Received current frontmatter: ', updated_frontmatter);
 		console.debug('Received previous frontmatter', previous_frontmatter);
 
 		const changed: string[] = [];
 
-		if (!current_frontmatter.is_valid) {
+		if (!updated_frontmatter.is_valid) {
 			return changed;
 		}
 		if (
-			current_frontmatter &&
+			updated_frontmatter &&
 			previous_frontmatter &&
 			Object.prototype.hasOwnProperty.call(
-				current_frontmatter,
+				updated_frontmatter,
 				'start_date',
 			) &&
 			Object.prototype.hasOwnProperty.call(
 				previous_frontmatter,
 				'start_date',
 			) &&
-			current_frontmatter.start_date &&
+			updated_frontmatter.start_date &&
 			previous_frontmatter.start_date
 		) {
-			const result = current_frontmatter.start_date.isSame(
+			const result = updated_frontmatter.start_date.isSame(
 				previous_frontmatter.start_date,
 			);
 			if (!result) {
@@ -775,20 +780,20 @@ export default class ProjectDatekeeper extends Plugin {
 		}
 
 		if (
-			current_frontmatter &&
+			updated_frontmatter &&
 			previous_frontmatter &&
 			Object.prototype.hasOwnProperty.call(
-				current_frontmatter,
+				updated_frontmatter,
 				'end_date',
 			) &&
 			Object.prototype.hasOwnProperty.call(
 				previous_frontmatter,
 				'end_date',
 			) &&
-			current_frontmatter.end_date &&
+			updated_frontmatter.end_date &&
 			previous_frontmatter.end_date
 		) {
-			const result = current_frontmatter.end_date.isSame(
+			const result = updated_frontmatter.end_date.isSame(
 				previous_frontmatter.end_date,
 			);
 			if (!result) {
@@ -797,10 +802,10 @@ export default class ProjectDatekeeper extends Plugin {
 		}
 
 		if (
-			current_frontmatter &&
+			updated_frontmatter &&
 			previous_frontmatter &&
 			Object.prototype.hasOwnProperty.call(
-				current_frontmatter,
+				updated_frontmatter,
 				'duration_wd',
 			) &&
 			Object.prototype.hasOwnProperty.call(
@@ -809,7 +814,7 @@ export default class ProjectDatekeeper extends Plugin {
 			)
 		) {
 			const result =
-				current_frontmatter.duration_wd ===
+				updated_frontmatter.duration_wd ===
 				previous_frontmatter.duration_wd;
 			if (!result) {
 				changed.push('duration_wd');
@@ -817,25 +822,25 @@ export default class ProjectDatekeeper extends Plugin {
 		}
 
 		if (
-			current_frontmatter.responsible !== previous_frontmatter.responsible
+			updated_frontmatter.responsible !== previous_frontmatter.responsible
 		) {
 			changed.push('responsible');
 		}
 
 		if (
-			current_frontmatter &&
+			updated_frontmatter &&
 			previous_frontmatter &&
-			current_frontmatter.end_to_start &&
+			updated_frontmatter.end_to_start &&
 			previous_frontmatter.end_to_start
 		) {
 			const result =
 				this.deep_set_equality_check(
-					current_frontmatter.end_to_start,
+					updated_frontmatter.end_to_start,
 					previous_frontmatter.end_to_start,
 				) ||
 				this.deep_set_equality_check(
 					previous_frontmatter.end_to_start,
-					current_frontmatter.end_to_start,
+					updated_frontmatter.end_to_start,
 				);
 			if (!result) {
 				changed.push('end_to_start');
@@ -1222,7 +1227,11 @@ export default class ProjectDatekeeper extends Plugin {
 	): updated_frontmatter | null {
 		console.debug('CALC NEW DATES - Received frontmatter: ', snapshot);
 		console.debug(
-			'CALC NEW DATES - Received deps: ',
+			'CALC NEW DATES - Received start date deps: ',
+			upstream_dep_start_dates,
+		);
+		console.debug(
+			'CALC NEW DATES - Received end date deps: ',
 			upstream_dep_end_dates,
 		);
 		console.debug(
@@ -1302,7 +1311,7 @@ export default class ProjectDatekeeper extends Plugin {
 			);
 
 			if (max_dep_end_date && dayjs(max_dep_end_date).isValid()) {
-				start_date = dayjs.max(max_dep_end_date, start_date)
+				start_date = dayjs.max(max_dep_end_date, start_date);
 			}
 		}
 
@@ -1440,49 +1449,4 @@ export default class ProjectDatekeeper extends Plugin {
 			}
 		}
 	}
-}
-
-function parse_cal_string_to_cal_json(cal_content: string): JSON | null {
-	try {
-		const cal_json: unknown = JSON.parse(cal_content);
-		if (cal_json && typeof cal_json === 'object') {
-			return cal_json as JSON;
-		} else {
-			return null;
-		}
-	} catch {
-		return null;
-	}
-}
-
-export class AsyncQueue {
-	private queue: Array<() => Promise<void>> = [];
-	private isProcessing = false;
-
-	enqueue(task: () => Promise<void>): void {
-		this.queue.push(task);
-		if (!this.isProcessing) {
-			void this.process();
-		}
-	}
-
-	private async process(): Promise<void> {
-		this.isProcessing = true;
-		try {
-			while (this.queue.length > 0) {
-				const task = this.queue.shift()!;
-				try {
-					await task();
-				} catch (e) {
-					console.error('Queue task failed', e);
-				}
-			}
-		} finally {
-			this.isProcessing = false;
-		}
-	}
-}
-
-function isProjectFrontMatter(fm: unknown): fm is ProjectFrontMatter {
-	return typeof fm === 'object' && fm !== null;
 }
