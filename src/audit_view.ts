@@ -28,18 +28,9 @@ export class PMAuditSidebarView extends ItemView {
 	}
 
 	public render_results() {
-		console.debug('Triggered sidebar update');
 		const container = this.contentEl;
 		container.empty();
 		container.createEl('h5', { text: 'Audit results' });
-		console.debug(
-			'Current DAG audit results: ',
-			this.plugin.dag_audit_results,
-		);
-		console.debug(
-			'Current dates audit results: ',
-			this.plugin.dates_audit_results,
-		);
 
 		if (
 			this.plugin.dag_audit_results &&
@@ -61,13 +52,11 @@ export class PMAuditSidebarView extends ItemView {
 							'',
 						);
 					if (!file) {
-						return
+						return;
 					}
-					const link_text: string = this.app.metadataCache.fileToLinktext(
-						file,
-						'/',
-					);
-					console.debug('Audit link: ', file);
+					const link_text: string =
+						this.app.metadataCache.fileToLinktext(file, '/');
+
 					const file_div = container.createDiv();
 					const file_link = file_div.createEl('a', {
 						text: link_text,
@@ -106,7 +95,6 @@ export class PMAuditSidebarView extends ItemView {
 							table_body.createEl('tr');
 						table_changed_value_row.createEl('th', {
 							text: 'Expected ',
-
 						});
 						table_changed_value_row.createEl('td', {
 							text: audit_result.updated_value,

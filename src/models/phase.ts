@@ -113,10 +113,6 @@ export default class ProjectPhaseFactory {
 			) &&
 			file_cache.frontmatterLinks
 		)) {
-			console.debug(
-				'SNAPSHOT - Could not find frontmatter and frontmatterLinks for: ',
-				file_path,
-			);
 			return null;
 		}
 
@@ -132,10 +128,6 @@ export default class ProjectPhaseFactory {
 
 			if (!validate_tag) {
 				issues_list.push('tag');
-				console.debug(
-					'SNAPSHOT - Could not find the validation tag for: ',
-					file_path,
-				);
 			}
 
 			const start_date_parsing_result: start_date_frontmatter | null =
@@ -146,10 +138,6 @@ export default class ProjectPhaseFactory {
 				!start_date_parsing_result.start_date
 			) {
 				issues_list.push('start_date');
-				console.debug(
-					'SNAPSHOT - Failed at parsing start date for: ',
-					file_path,
-				);
 			}
 
 			const end_date_parsing_result: end_date_frontmatter | null =
@@ -160,29 +148,18 @@ export default class ProjectPhaseFactory {
 				!end_date_parsing_result.end_date
 			) {
 				issues_list.push('end_date');
-				console.debug(
-					'SNAPSHOT - Failed at parsing end date for: ',
-					file_path,
-				);
 			}
 
 			const duration_parsing_result: number | null =
 				this.extract_duration(frontmatter);
 			if (!duration_parsing_result) {
 				issues_list.push('duration_wd');
-				console.debug(
-					'SNAPSHOT - Failed at parsing duration for: ',
-					file_path,
-				);
 			}
 
 			const responsible_parsing_result =
 				this.extract_responsible(frontmatter);
 			if (!responsible_parsing_result) {
-				console.debug(
-					'SNAPSHOT - Could not find the responsible property for: ',
-					file_path,
-				);
+				issues_list.push('responsible')
 			}
 
 			const frontmatter_links = file_cache.frontmatterLinks;
@@ -197,10 +174,6 @@ export default class ProjectPhaseFactory {
 					);
 				if (!end_to_start_parsing_result) {
 					issues_list.push('end_to_start');
-					console.debug(
-						'SNAPSHOT - Failed at parsing frontmatter links for: ',
-						file_path,
-					);
 				} else {
 					end_to_start_parsing_result.forEach(
 						(entry: end_to_start_dep) =>
@@ -219,10 +192,6 @@ export default class ProjectPhaseFactory {
 					);
 				if (!start_to_start_parsing_result) {
 					issues_list.push('start_to_start');
-					console.debug(
-						'SNAPSHOT - Failed at parsing frontmatter links for: ',
-						file_path,
-					);
 				} else {
 					start_to_start_parsing_result.forEach((entry) =>
 						start_to_start_path_list.add(entry),
@@ -266,10 +235,6 @@ export default class ProjectPhaseFactory {
 			Object.prototype.hasOwnProperty.call(file_cache, 'frontmatter') &&
 			Object.prototype.hasOwnProperty.call(file_cache, 'frontmatterLinks')
 		)) {
-			console.debug(
-				'SNAPSHOT - Could not find frontmatter and frontmatterLinks for: ',
-				file_path,
-			);
 			return null;
 		}
 
@@ -285,10 +250,6 @@ export default class ProjectPhaseFactory {
 
 			if (!validate_tag) {
 				issues_list.push('tag');
-				console.debug(
-					'SNAPSHOT - Could not find the validation tag for: ',
-					file_path,
-				);
 			}
 
 			const start_date_parsing_result =
@@ -299,10 +260,6 @@ export default class ProjectPhaseFactory {
 				!start_date_parsing_result.start_date
 			) {
 				issues_list.push('start_date');
-				console.debug(
-					'SNAPSHOT - Failed at parsing start date for: ',
-					file_path,
-				);
 			}
 
 			const end_date_parsing_result =
@@ -313,39 +270,24 @@ export default class ProjectPhaseFactory {
 				!end_date_parsing_result.end_date
 			) {
 				issues_list.push('end_date');
-				console.debug(
-					'SNAPSHOT - Failed at parsing end date for: ',
-					file_path,
-				);
 			}
 
 			const duration_wd_parsing_result: number | null =
 				this.parse_static_duration_wd(new_dates);
 			if (!duration_wd_parsing_result) {
 				issues_list.push('duration_wd');
-				console.debug(
-					'SNAPSHOT - Failed at parsing duration_wd for: ',
-					file_path,
-				);
 			}
 
 			const duration_total_parsing_result: number | null =
 				this.parse_static_duration_total(new_dates);
 			if (!duration_total_parsing_result) {
 				issues_list.push('duration_total');
-				console.debug(
-					'SNAPSHOT - Failed at parsing duration_total for: ',
-					file_path,
-				);
 			}
 
 			const responsible_parsing_result =
 				this.extract_responsible(frontmatter);
 			if (!responsible_parsing_result) {
-				console.debug(
-					'SNAPSHOT - Could not find the responsible property for: ',
-					file_path,
-				);
+				issues_list.push('responsible')
 			}
 
 			const frontmatter_links = file_cache.frontmatterLinks;
@@ -359,10 +301,6 @@ export default class ProjectPhaseFactory {
 					);
 				if (!end_to_start_parsing_result) {
 					issues_list.push('end_to_start');
-					console.debug(
-						'SNAPSHOT - Failed at parsing frontmatter links for: ',
-						file_path,
-					);
 				} else {
 					end_to_start_parsing_result.forEach((entry) =>
 						end_to_start_path_list.add(entry),
@@ -380,10 +318,6 @@ export default class ProjectPhaseFactory {
 					);
 				if (!start_to_start_parsing_result) {
 					issues_list.push('start_to_start');
-					console.debug(
-						'SNAPSHOT - Failed at parsing frontmatter links for: ',
-						file_path,
-					);
 				} else {
 					start_to_start_parsing_result.forEach((entry) =>
 						start_to_start_path_list.add(entry),

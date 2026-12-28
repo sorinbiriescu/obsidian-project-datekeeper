@@ -35,3 +35,4 @@ devenv.*
 other/jest_example.ts
 main.test.ts
 __mocks__
+tests/

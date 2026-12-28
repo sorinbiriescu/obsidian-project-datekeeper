@@ -30,24 +30,6 @@ export function calculate_new_dates(
 	personal_calendar_dates: Map<string, Set<Dayjs>>,
 	working_days: number[],
 ): updated_frontmatter | null {
-	console.debug('CALC NEW DATES - Received frontmatter: ', snapshot);
-	console.debug(
-		'CALC NEW DATES - Received start date deps: ',
-		upstream_dep_start_dates,
-	);
-	console.debug(
-		'CALC NEW DATES - Received end date deps: ',
-		upstream_dep_end_dates,
-	);
-	console.debug(
-		'CALC NEW DATES - Loaded general calendar dates: ',
-		holiday_dates,
-	);
-	console.debug(
-		'CALC NEW DATES - Loaded personal calendar dates: ',
-		personal_calendar_dates,
-	);
-
 	if (
 		!snapshot ||
 		!snapshot.is_valid ||
@@ -88,7 +70,7 @@ export function calculate_new_dates(
 
 	dayjs.setHolidays(Array.from(nonworking));
 
-	console.debug('CALC NEW DATES - Loaded holidays: ', dayjs.getHolidays());
+
 
 	const duration_wd = Number(snapshot.duration_wd);
 	let start_date: Dayjs | null = snapshot.start_date;
@@ -134,12 +116,6 @@ export function calculate_new_dates(
 	const end_date = start_date.businessDaysAdd(duration_wd);
 	const duration_total = end_date.diff(start_date, 'days');
 
-	console.debug('CALC NEW DATES - Calculated new dates: ', {
-		start_date,
-		duration_wd,
-		duration_total,
-		end_date,
-	});
 	return { start_date, duration_wd, duration_total, end_date };
 }
 

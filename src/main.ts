@@ -236,8 +236,6 @@ export default class ProjectDatekeeper extends Plugin {
 		file: TFile,
 		cache: CachedMetadata,
 	): Promise<boolean> {
-		console.debug('Change triggered on file: ', file.path);
-
 		if (this.working_days.length === 0) {
 			new Notice('All working days are disabled. Check settings', 10000);
 			return false;
@@ -266,7 +264,6 @@ export default class ProjectDatekeeper extends Plugin {
 		);
 
 		if (changes.length === 0) {
-			console.debug('No changes found for file: ', file.path);
 			return false;
 		}
 
@@ -294,11 +291,9 @@ export default class ProjectDatekeeper extends Plugin {
 		}
 
 		const affected_dependents = this.find_affected_files(file.path);
-		console.debug('affected dependents: ', affected_dependents);
 
 		const sorted_affected_dependents =
 			this.sort_affected_files(affected_dependents);
-		console.debug('sorted dependents: ', sorted_affected_dependents);
 
 		const batch_id = `batch-${Date.now()}`;
 		const update_tasks = sorted_affected_dependents.map(
@@ -375,7 +370,6 @@ export default class ProjectDatekeeper extends Plugin {
 	 * @param oldPath - The original file path before renaming
 	 */
 	private onrename_handler(file: TFile, oldPath: string) {
-		console.debug('Rename triggered on file: ', file.path);
 		const prerenamed_file_snapshot = this.snapshots.get(oldPath);
 		if (prerenamed_file_snapshot) {
 			this.snapshots.clear();
@@ -399,7 +393,6 @@ export default class ProjectDatekeeper extends Plugin {
 	 * @param file - The deleted file object
 	 */
 	private ondelete_handler(file: TFile) {
-		console.debug('Delete triggered on file: ', file.path);
 		this.snapshots.clear();
 		this.generate_snapshots();
 
@@ -458,7 +451,7 @@ export default class ProjectDatekeeper extends Plugin {
 		const cal_name: string = cal_file_name
 			.replace('.json', '')
 			.toUpperCase();
-		console.debug('Parsing calendar: ', cal_name);
+
 		if (cal_name === 'PUBLIC HOLIDAYS' || cal_name === 'COMPANY HOLIDAYS') {
 			const cal_json: JSON | null =
 				parse_cal_string_to_cal_json(cal_content);
@@ -554,10 +547,8 @@ export default class ProjectDatekeeper extends Plugin {
 	}
 
 	private build_start_to_start_dependency_graph(): void {
-		console.debug('GRAPH - Building start_to_start dependency graph');
 		const graph: Map<string, string[]> = new Map();
 
-		console.debug('AAAAA - current snapshots: ', this.snapshots);
 		this.snapshots.forEach((snapshot, path, _map) => {
 			const dep_paths: string[] = [];
 
@@ -589,7 +580,6 @@ export default class ProjectDatekeeper extends Plugin {
 	}
 
 	private build_end_to_start_dependency_graph(): void {
-		console.debug('GRAPH - Building end_to_start dependency graph');
 		const graph: Map<string, string[]> = new Map();
 
 		this.snapshots.forEach((snapshot, path, _map) => {
@@ -686,10 +676,6 @@ export default class ProjectDatekeeper extends Plugin {
 	}
 
 	private build_end_to_start_dependents_graph(): void {
-		console.debug(
-			'GRAPH - Building end_to_start dependents graph from: ',
-			this.end_to_start_dependency_graph,
-		);
 		const graph = this.end_to_start_dependency_graph;
 		const dependents = new Map<string, string[]>();
 		for (const [path, deps] of graph) {
@@ -700,17 +686,9 @@ export default class ProjectDatekeeper extends Plugin {
 			}
 		}
 		this.end_to_start_dependents_graph = dependents;
-		console.debug(
-			'GRAPH - Generated dependents graph',
-			this.end_to_start_dependents_graph,
-		);
 	}
 
 	private build_start_to_start_dependents_graph(): void {
-		console.debug(
-			'GRAPH - Building start_to_start dependents graph from: ',
-			this.start_to_start_dependency_graph,
-		);
 		const graph = this.start_to_start_dependency_graph;
 		const dependents = new Map<string, string[]>();
 		for (const [path, deps] of graph) {
@@ -721,10 +699,6 @@ export default class ProjectDatekeeper extends Plugin {
 			}
 		}
 		this.start_to_start_dependents_graph = dependents;
-		console.debug(
-			'GRAPH - Generated dependents graph',
-			this.start_to_start_dependents_graph,
-		);
 	}
 
 	/**
@@ -834,16 +808,11 @@ export default class ProjectDatekeeper extends Plugin {
 	 * @returns true if file passes all validation rules, false otherwise
 	 */
 	private validate_file(file_path: string, file_cache: CachedMetadata) {
-		console.debug('Validating file: ', file_path);
-		console.debug('Received cache to validate: ', file_cache);
-
 		if (!file_path.endsWith('.md')) {
-			console.debug('Validation failed on extension');
 			return false;
 		}
 
 		if (!file_cache?.frontmatter) {
-			console.debug('Validation failed on missing frontmatter');
 			return false;
 		}
 
@@ -867,19 +836,16 @@ export default class ProjectDatekeeper extends Plugin {
 				(tag) => tag === this.settings.validation_tag,
 			);
 			if (!tag_validation) {
-				console.debug('Validation failed on missing tag');
 				return false;
 			}
 		}
 
 		for (const required_property of this.required_properties) {
 			if (!file_fm_keys.includes(required_property)) {
-				console.debug('Validation failed on missing required property');
 				return false;
 			}
 		}
 
-		console.debug('File is valid: ', file_path);
 		return true;
 	}
 
@@ -901,10 +867,6 @@ export default class ProjectDatekeeper extends Plugin {
 		updated_frontmatter: ProjectPhase,
 		previous_frontmatter: ProjectPhase,
 	): string[] {
-		console.debug('Checking differences');
-		console.debug('Received current frontmatter: ', updated_frontmatter);
-		console.debug('Received previous frontmatter', previous_frontmatter);
-
 		const changed: string[] = [];
 
 		if (!updated_frontmatter.is_valid) {
@@ -1127,13 +1089,6 @@ export default class ProjectDatekeeper extends Plugin {
 				this.dates_audit_results.set(current_saved_snapshot.file_path, [
 					change_audit_result,
 				]);
-
-				console.debug(
-					'AUDIT - Difference detected',
-					current_saved_snapshot.file_path,
-					current_saved_snapshot[change],
-					recalculated_snapshot[change],
-				);
 			}
 		});
 	}
@@ -1157,10 +1112,6 @@ export default class ProjectDatekeeper extends Plugin {
 		this.dag_lock = true;
 		this.dag_audit_results = [];
 
-		console.debug(
-			'Received end_to_start graph: ',
-			this.end_to_start_dependency_graph,
-		);
 		if (this.end_to_start_dependency_graph.size > 0) {
 			const visited_end_to_start = new Set<string>();
 			for (const node of this.end_to_start_dependency_graph.keys()) {
@@ -1172,7 +1123,6 @@ export default class ProjectDatekeeper extends Plugin {
 						new Set<string>(),
 					);
 					if (cycle) {
-						console.debug('Cycle end_to_start detected: ', cycle);
 						this.dag_audit_results.push(String(cycle.join(' > ')));
 						this.refresh_sidebar();
 						new Notice(
@@ -1186,10 +1136,6 @@ export default class ProjectDatekeeper extends Plugin {
 			}
 		}
 
-		console.debug(
-			'Received start_to_start graph: ',
-			this.start_to_start_dependency_graph,
-		);
 		if (this.start_to_start_dependency_graph.size > 0) {
 			const visited_start_to_start = new Set<string>();
 			for (const node of this.start_to_start_dependency_graph.keys()) {
@@ -1201,7 +1147,6 @@ export default class ProjectDatekeeper extends Plugin {
 						new Set<string>(),
 					);
 					if (cycle) {
-						console.debug('Cycle start_to_start detected: ', cycle);
 						this.dag_audit_results.push(String(cycle.join(' > ')));
 						this.refresh_sidebar();
 						new Notice(
@@ -1221,8 +1166,6 @@ export default class ProjectDatekeeper extends Plugin {
 	}
 
 	private async update_project_phase(file_path: string) {
-		console.debug('FILE UPDATE - updating: ', file_path);
-
 		const current_snapshot = this.snapshots.get(file_path);
 		if (!current_snapshot) {
 			return;
@@ -1257,6 +1200,7 @@ export default class ProjectDatekeeper extends Plugin {
 				return;
 			}
 
+			this.snapshots.set(recalculated_snapshot.file_path, recalculated_snapshot)
 			await this.save_updated_frontmatter(
 				recalculated_snapshot.file_path,
 				recalculated_snapshot,
@@ -1273,7 +1217,6 @@ export default class ProjectDatekeeper extends Plugin {
 		file_path: string,
 		updated_snapshot: ProjectPhase,
 	): Promise<boolean> {
-		console.debug('SAVE FILE - Saving: ', file_path, updated_snapshot);
 		const file = this.app.vault.getFileByPath(file_path);
 		if (!file || this.dag_lock) return false;
 
@@ -1283,9 +1226,9 @@ export default class ProjectDatekeeper extends Plugin {
 				(fm: unknown) => {
 					if (this.dag_lock) return;
 
-					if (!is_project_frontmatter(fm)) {
-						throw new Error('Invalid frontmatter structure');
-					}
+					// if (!is_project_frontmatter(fm)) {
+					// 	throw new Error('Invalid frontmatter structure');
+					// }
 
 					const frontmatter = fm as unknown as Record<
 						string,
