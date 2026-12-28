@@ -25,7 +25,8 @@ export default defineConfig(
 						'eslint.config.mts',
 						'manifest.json',
 						'src/main.test.js',
-						'__mocks__/obsidian.ts'
+						'__mocks__/obsidian.ts',
+						'jest.config.js'
 					],
 				},
 				tsconfigRootDir: import.meta.dirname,
