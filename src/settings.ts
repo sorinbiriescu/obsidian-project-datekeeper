@@ -1,15 +1,45 @@
-import { App, PluginSettingTab, Setting } from 'obsidian';
+import { App, PluginSettingTab, SettingDefinitionItem } from 'obsidian';
 import ProjectDatekeeper from './main';
 
-export interface MyPluginSettings {
-	mySetting: string;
+export interface ProjectDatekeeperSettings {
+	start_date_property: string;
+	end_date_property: string;
+	duration_wd_property: string;
+	duration_total_property: string;
+	end_to_start_property: string;
+	start_to_start_property: string;
+	validation_tag: string;
+	responsible_property: string;
+	calendar_folder: string;
+	is_monday_working: boolean;
+	is_tuesday_working: boolean;
+	is_wednesday_working: boolean;
+	is_thursday_working: boolean;
+	is_friday_working: boolean;
+	is_saturday_working: boolean;
+	is_sunday_working: boolean;
 }
 
-export const DEFAULT_SETTINGS: MyPluginSettings = {
-	mySetting: 'default',
+export const DEFAULT_SETTINGS: ProjectDatekeeperSettings = {
+	start_date_property: 'start_date',
+	end_date_property: 'end_date',
+	duration_wd_property: 'duration_wd',
+	duration_total_property: 'duration_total',
+	end_to_start_property: 'end_to_start',
+	start_to_start_property: 'start_to_start',
+	validation_tag: 'project_phase',
+	responsible_property: 'responsible',
+	calendar_folder: 'CALENDARS',
+	is_monday_working: true,
+	is_tuesday_working: true,
+	is_wednesday_working: true,
+	is_thursday_working: true,
+	is_friday_working: true,
+	is_saturday_working: true,
+	is_sunday_working: true,
 };
 
-export class SampleSettingTab extends PluginSettingTab {
+export class ProjectDatekeeperSettingsTab extends PluginSettingTab {
 	plugin: ProjectDatekeeper;
 
 	constructor(app: App, plugin: ProjectDatekeeper) {
@@ -17,22 +47,146 @@ export class SampleSettingTab extends PluginSettingTab {
 		this.plugin = plugin;
 	}
 
-	display(): void {
-		const { containerEl } = this;
-
-		containerEl.empty();
-
-		new Setting(containerEl)
-			.setName('Settings #1')
-			.setDesc("It's a secret")
-			.addText((text) =>
-				text
-					.setPlaceholder('Enter your secret')
-					.setValue(this.plugin.settings.mySetting)
-					.onChange(async (value) => {
-						this.plugin.settings.mySetting = value;
-						await this.plugin.saveSettings();
-					}),
-			);
+	getSettingDefinitions() {
+		const validation_tag_setting: SettingDefinitionItem = {
+			name: 'Validation tag',
+			control: {
+				type: 'text',
+				key: 'validation_tag',
+				placeholder: DEFAULT_SETTINGS.validation_tag,
+			},
+		};
+		const start_date_setting: SettingDefinitionItem = {
+			name: 'Start date property',
+			control: {
+				type: 'text',
+				key: 'start_date_property',
+				placeholder: DEFAULT_SETTINGS.start_date_property,
+			},
+		}
+		const end_date_setting: SettingDefinitionItem = {
+			name: 'End date property',
+			control: {
+				type: 'text',
+				key: 'end_date_property',
+				placeholder: DEFAULT_SETTINGS.end_date_property,
+			},
+		}
+		const duration_wd_setting: SettingDefinitionItem = {
+			name: 'Duration in work days property',
+			control: {
+				type: 'text',
+				key: 'duration_wd_property',
+				placeholder: DEFAULT_SETTINGS.duration_wd_property,
+			},
+		}
+		const duration_total_setting: SettingDefinitionItem = 	{
+			name: 'Duration in calendar days property',
+			control: {
+				type: 'text',
+				key: 'duration_total_property',
+				placeholder: DEFAULT_SETTINGS.duration_total_property,
+			},
+		}
+		const end_to_start_setting: SettingDefinitionItem = {
+			name: 'End-to-start property',
+			control: {
+				type: 'text',
+				key: 'end_to_start_property',
+				placeholder: DEFAULT_SETTINGS.end_to_start_property,
+			},
+		}
+		const start_to_start_setting: SettingDefinitionItem = 	{
+			name: 'Start-to-start property',
+			control: {
+				type: 'text',
+				key: 'start_to_start_property',
+				placeholder: DEFAULT_SETTINGS.start_to_start_property,
+			},
+		}
+		const responsible_setting: SettingDefinitionItem = {
+			name: 'Responsible property',
+			control: {
+				type: 'text',
+				key: 'responsible_property',
+				placeholder: DEFAULT_SETTINGS.responsible_property,
+			},
+		}
+		const calendar_setting: SettingDefinitionItem = {
+			name: 'Calendars folder',
+			control: {
+				type: 'folder',
+				key: 'calendar_folder',
+				includeRoot: true,
+				placeholder: DEFAULT_SETTINGS.calendar_folder,
+			},
+		}
+		const is_monday_working_day_toggle: SettingDefinitionItem = {
+			name: 'Monday',
+			control: {
+				type: 'toggle',
+				key: 'is_monday_working'
+			},
+		}
+		const is_tuesday_working_day_toggle: SettingDefinitionItem = {
+			name: 'Tuesday',
+			control: {
+				type: 'toggle',
+				key: 'is_tuesday_working',
+			},
+		}
+		const is_wednesday_working_day_toggle: SettingDefinitionItem = {
+			name: 'Wednesday',
+			control: {
+				type: 'toggle',
+				key: 'is_wednesday_working'
+			},
+		}
+		const is_thursday_working_day_toggle: SettingDefinitionItem = {
+			name: 'Thursday',
+			control: {
+				type: 'toggle',
+				key: 'is_thursday_working'
+			},
+		}
+		const is_friday_working_day_toggle: SettingDefinitionItem = {
+			name: 'Friday',
+			control: {
+				type: 'toggle',
+				key: 'is_friday_working'
+			},
+		}
+		const is_saturday_working_day_toggle: SettingDefinitionItem = {
+			name: 'Saturday',
+			control: {
+				type: 'toggle',
+				key: 'is_saturday_working'
+			},
+		}
+		const is_sunday_working_day_toggle: SettingDefinitionItem = {
+			name: 'Sunday',
+			control: {
+				type: 'toggle',
+				key: 'is_sunday_working'
+			},
+		}
+		const settings: SettingDefinitionItem[] = [validation_tag_setting,
+			start_date_setting,
+			end_date_setting,
+			duration_wd_setting,
+			duration_total_setting,
+			end_to_start_setting,
+			start_to_start_setting,
+			responsible_setting,
+			calendar_setting,
+			is_monday_working_day_toggle,
+			is_tuesday_working_day_toggle,
+			is_wednesday_working_day_toggle,
+			is_thursday_working_day_toggle,
+			is_friday_working_day_toggle,
+			is_saturday_working_day_toggle,
+			is_sunday_working_day_toggle
+		];
+		return settings
 	}
 }

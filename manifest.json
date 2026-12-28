@@ -2,7 +2,7 @@
 	"id": "obsidian-project-datekeeper",
 	"name": "Project Datekeeper",
 	"version": "0.5.0",
-	"minAppVersion": "1.7.2",
+	"minAppVersion": "1.13.0",
 	"description": "Project dates update handler for automatic project date updates based on duration, dependencies, calendars. etc",
 	"author": "Sorin BIRIESCU",
 	"authorUrl": "https://obsidian.md",

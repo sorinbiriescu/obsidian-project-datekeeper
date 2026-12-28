@@ -16,6 +16,11 @@ import {
 	FrontMatterCache,
 } from 'obsidian';
 
+import {
+	ProjectDatekeeperSettings,
+	DEFAULT_SETTINGS,
+	ProjectDatekeeperSettingsTab,
+} from './settings';
 import { PMAuditSidebarView, PM_DATES_UPDATE_AUDIT_VIEW } from './audit_view';
 import ProjectPhaseFactory, { ProjectPhase } from './models/phase';
 
@@ -24,9 +29,11 @@ import { audit_result, updated_frontmatter } from './types/main';
 import { AsyncQueue } from './models/async_queue';
 import {
 	parse_cal_string_to_cal_json,
-	isProjectFrontMatter,
+	is_project_frontmatter,
+	deep_set_equality_check,
 } from './utils/utils';
 
+import { calculate_new_dates, split_date_range } from './dates/date_utils';
 declare module 'obsidian' {
 	interface MetadataCache {
 		getCachedFiles(): string[];
@@ -34,17 +41,13 @@ declare module 'obsidian' {
 }
 
 export default class ProjectDatekeeper extends Plugin {
-	private required_properties: string[] = [
-		'start_date',
-		'end_date',
-		'duration_wd',
-		'tags',
-	];
+	settings: ProjectDatekeeperSettings = DEFAULT_SETTINGS;
+	private required_properties: string[] = [];
 	private calendar_folder_path: string = 'CALENDARS';
 	holiday_dates: Set<Dayjs> = new Set();
 	personal_calendar_dates: Map<string, Set<Dayjs>> = new Map();
-	working_days: number[] = [1, 2, 3, 4, 5]; // Sunday = 0
-	tag_filter = 'project_phase';
+	working_days: number[] = [0, 1, 2, 3, 4, 5, 6]; // Sunday = 0
+	tag_filter = 'no_validation_tag_found';
 
 	snapshots: Map<string, ProjectPhase> = new Map();
 	start_to_start_dependency_graph: Map<string, string[]> = new Map();
@@ -59,11 +62,27 @@ export default class ProjectDatekeeper extends Plugin {
 	private updateQueue = new AsyncQueue();
 	private ProjectPhaseFactory: ProjectPhaseFactory = new ProjectPhaseFactory(
 		this.app.metadataCache,
-		this.tag_filter,
+		this.settings,
 	);
 
 	async onload() {
-		//await this.loadSettings();
+		await this.loadSettings();
+		this.addSettingTab(new ProjectDatekeeperSettingsTab(this.app, this));
+		this.parse_working_day_settings();
+		this.parse_required_properties();
+		this.ProjectPhaseFactory = new ProjectPhaseFactory(
+			this.app.metadataCache,
+			this.settings,
+		);
+		if (
+			Object.prototype.hasOwnProperty.call(
+				this.settings,
+				'validation_tag',
+			) &&
+			this.settings.validation_tag
+		) {
+			this.tag_filter = this.settings.validation_tag;
+		}
 
 		this.app.workspace.onLayoutReady(async () => {
 			this.generate_snapshots();
@@ -127,13 +146,48 @@ export default class ProjectDatekeeper extends Plugin {
 
 	onunload() {}
 
-	// async loadSettings() {
-	// 	this.settings = Object.assign(
-	// 		{},
-	// 		DEFAULT_SETTINGS,
-	// 		(await this.loadData()) as Partial<MyPluginSettings>,
-	// 	);
-	// }
+	private parse_working_day_settings() {
+		const working_days = [];
+		if (this.settings && this.settings.is_monday_working) {
+			working_days.push(1);
+		}
+		if (this.settings && this.settings.is_tuesday_working) {
+			working_days.push(2);
+		}
+		if (this.settings && this.settings.is_wednesday_working) {
+			working_days.push(3);
+		}
+		if (this.settings && this.settings.is_thursday_working) {
+			working_days.push(4);
+		}
+		if (this.settings && this.settings.is_friday_working) {
+			working_days.push(5);
+		}
+		if (this.settings && this.settings.is_saturday_working) {
+			working_days.push(6);
+		}
+		if (this.settings && this.settings.is_sunday_working) {
+			working_days.push(0);
+		}
+		this.working_days = working_days;
+	}
+
+	private parse_required_properties() {
+		this.required_properties.push(
+			'tags',
+			this.settings.start_date_property,
+			this.settings.end_date_property,
+			this.settings.duration_wd_property,
+		);
+	}
+
+	async loadSettings() {
+		this.settings = Object.assign(
+			{},
+			DEFAULT_SETTINGS,
+			(await this.loadData()) as ProjectDatekeeperSettings,
+		);
+	}
 
 	async saveSettings() {
 		await this.saveData(this.settings);
@@ -181,69 +235,105 @@ export default class ProjectDatekeeper extends Plugin {
 	private async onchange_handler(
 		file: TFile,
 		cache: CachedMetadata,
-	): Promise<void> {
+	): Promise<boolean> {
 		console.debug('Change triggered on file: ', file.path);
 
+		if (this.working_days.length === 0) {
+			new Notice('All working days are disabled. Check settings', 10000);
+			return false;
+		}
 		if (!this.validate_file(file.path, cache)) {
 			const has_snapshot = this.snapshots.get(file.path);
 			if (has_snapshot) {
 				this.update_dependency_graphs();
 			}
-			return;
+			return false;
 		}
 
 		const previous_project_phase_snapshot: ProjectPhase | null =
 			this.snapshots.get(file.path) ?? null;
 
-		try {
-			const updated_project_phase_snapshot: ProjectPhase | null =
-				this.ProjectPhaseFactory.generate_project_snapshot(file.path);
+		const updated_project_phase_snapshot: ProjectPhase | null =
+			this.ProjectPhaseFactory.generate_project_snapshot(file.path);
 
-			if (!updated_project_phase_snapshot) {
-				return;
-			}
+		if (!updated_project_phase_snapshot) {
+			return false;
+		}
 
-			const changes = this.analyze_changes(
-				updated_project_phase_snapshot,
-				previous_project_phase_snapshot,
+		const changes = this.analyze_changes(
+			updated_project_phase_snapshot,
+			previous_project_phase_snapshot,
+		);
+
+		if (changes.length === 0) {
+			console.debug('No changes found for file: ', file.path);
+			return false;
+		}
+
+		const current_snapshots = new Map(this.snapshots);
+		const current_start_to_start_dependency_graph: Map<string, string[]> =
+			new Map(this.start_to_start_dependency_graph);
+		const current_end_to_start_dependency_graph: Map<string, string[]> =
+			new Map(this.end_to_start_dependency_graph);
+		const current_start_to_start_dependents_graph: Map<string, string[]> =
+			new Map(this.start_to_start_dependents_graph);
+		const current_end_to_start_dependents_graph: Map<string, string[]> =
+			new Map(this.end_to_start_dependents_graph);
+		this.snapshots.set(file.path, updated_project_phase_snapshot);
+
+		if (
+			changes.includes('end_to_start') ||
+			changes.includes('start_to_start')
+		) {
+			this.update_dependency_graphs();
+			this.run_dag_test();
+		}
+
+		if (this.dag_lock) {
+			return false;
+		}
+
+		const affected_dependents = this.find_affected_files(file.path);
+		console.debug('affected dependents: ', affected_dependents);
+
+		const sorted_affected_dependents =
+			this.sort_affected_files(affected_dependents);
+		console.debug('sorted dependents: ', sorted_affected_dependents);
+
+		const batch_id = `batch-${Date.now()}`;
+		const update_tasks = sorted_affected_dependents.map(
+			(dependent) => () => this.update_project_phase(dependent),
+		);
+
+		const result = await this.updateQueue
+			.enqueueBatch({ id: batch_id, tasks: update_tasks })
+			.then(
+				(success) => success,
+				(failedBatchId) => {
+					if (failedBatchId === batch_id) {
+						console.error(
+							`Batch ${batch_id} failed, restoring snapshots and files`,
+						);
+						this.snapshots = current_snapshots;
+						this.end_to_start_dependency_graph =
+							current_end_to_start_dependency_graph;
+						this.end_to_start_dependents_graph =
+							current_end_to_start_dependents_graph;
+						this.start_to_start_dependency_graph =
+							current_start_to_start_dependency_graph;
+						this.start_to_start_dependents_graph =
+							current_start_to_start_dependents_graph;
+						const restore_id = `batch-${Date.now()}`;
+						void this.updateQueue.enqueueBatch({
+							id: restore_id,
+							tasks: update_tasks,
+						});
+					}
+					return false;
+				},
 			);
 
-			if (changes.length === 0) {
-				console.debug('No changes found for file: ', file.path);
-				return;
-			}
-
-			if (
-				changes.includes('end_to_start') ||
-				changes.includes('start_to_start')
-			) {
-				this.update_dependency_graphs();
-				this.run_dag_test();
-			}
-
-			if (this.dag_lock) {
-				return;
-			}
-
-			this.snapshots.set(file.path, updated_project_phase_snapshot);
-
-			const affected_dependents = this.find_affected_files(file.path);
-			console.debug('affected dependents: ', affected_dependents);
-
-			const sorted_affected_dependents =
-				this.sort_affected_files(affected_dependents);
-			console.debug('sorted dependents: ', sorted_affected_dependents);
-
-			for (const dep of sorted_affected_dependents) {
-				this.updateQueue.enqueue(() => this.update_file(dep));
-			}
-		} catch (error: unknown) {
-			this.snapshots.delete(file.path);
-			if (error instanceof Error) {
-				console.error(error.message);
-				return;
-			}
-		}
+		return result;
 	}
 
 	private analyze_changes(
@@ -384,7 +474,7 @@ export default class ProjectDatekeeper extends Plugin {
 				if (typeof value !== 'string') {
 					continue;
 				}
-				const dates_list = this.split_date_range(value);
+				const dates_list = split_date_range(value);
 				if (!dates_list || !Array.isArray(dates_list)) {
 					console.error(
 						"Something's wrong with the calendar: ",
@@ -413,7 +503,7 @@ export default class ProjectDatekeeper extends Plugin {
 				if (typeof date_entry !== 'string') {
 					continue;
 				}
-				const dates_list = this.split_date_range(date_entry);
+				const dates_list = split_date_range(date_entry);
 				if (!dates_list) {
 					console.error(
 						"Something's wrong with the calendar: ",
@@ -430,57 +520,6 @@ export default class ProjectDatekeeper extends Plugin {
 				personal_absence_dates,
 			);
 		}
-	}
-
-	/**
-	 * Splits a date string into an array of Dayjs objects.
-	 *
-	 * Handles two formats:
-	 * - Single date: "YYYY-MM-DD" → [Dayjs]
-	 * - Date range: "YYYY-MM-DD to YYYY-MM-DD" → [Dayjs, Dayjs, ..., Dayjs]
-	 *
-	 * Returns null for invalid formats or dates.
-	 */
-	private split_date_range(date_string: string): Array<Dayjs> | null {
-		const parts: Array<string> = date_string
-			.split(/\s+to\s+/)
-			.map((d) => d.trim());
-
-		if (parts.length === 1) {
-			const cal_date: Dayjs = dayjs(parts[0], 'YYYY-MM-DD', true);
-			if (cal_date.isValid()) {
-				return [cal_date];
-			}
-		}
-
-		if (parts.length === 2) {
-			const cal_date_range_start: Dayjs = dayjs(
-				parts[0],
-				'YYYY-MM-DD',
-				true,
-			);
-			const cal_date_range_end: Dayjs = dayjs(
-				parts[1],
-				'YYYY-MM-DD',
-				true,
-			);
-			if (
-				cal_date_range_start.isValid() &&
-				cal_date_range_end.isValid()
-			) {
-				const dates_range = [];
-				let date_pos = cal_date_range_start;
-				dates_range.push(cal_date_range_start);
-				while (date_pos < cal_date_range_end) {
-					const next_date = date_pos.add(1, 'days');
-					date_pos = next_date;
-					dates_range.push(next_date);
-				}
-				return dates_range;
-			}
-		}
-
-		return null;
 	}
 
 	/**
@@ -816,10 +855,23 @@ export default class ProjectDatekeeper extends Plugin {
 				)
 			: [];
 
-		if (this.tag_filter && !tags.includes(this.tag_filter)) {
-			console.debug('Validation failed on missing tag');
-			return false;
+		if (
+			this.settings &&
+			Object.prototype.hasOwnProperty.call(
+				this.settings,
+				'validation_tag',
+			) &&
+			this.settings.validation_tag
+		) {
+			const tag_validation = tags.some(
+				(tag) => tag === this.settings.validation_tag,
+			);
+			if (!tag_validation) {
+				console.debug('Validation failed on missing tag');
+				return false;
+			}
 		}
+
 		for (const required_property of this.required_properties) {
 			if (!file_fm_keys.includes(required_property)) {
 				console.debug('Validation failed on missing required property');
@@ -863,17 +915,27 @@ export default class ProjectDatekeeper extends Plugin {
 			previous_frontmatter &&
 			Object.prototype.hasOwnProperty.call(
 				updated_frontmatter,
-				'start_date',
+				this.settings.start_date_property,
 			) &&
 			Object.prototype.hasOwnProperty.call(
 				previous_frontmatter,
-				'start_date',
+				this.settings.start_date_property,
 			) &&
-			updated_frontmatter.start_date &&
-			previous_frontmatter.start_date
+			updated_frontmatter[this.settings.start_date_property] &&
+			previous_frontmatter[this.settings.start_date_property] &&
+			updated_frontmatter[this.settings.start_date_property] instanceof
+				dayjs &&
+			previous_frontmatter[this.settings.start_date_property] instanceof
+				dayjs
 		) {
-			const result = updated_frontmatter.start_date.isSame(
-				previous_frontmatter.start_date,
+			const result = (
+				updated_frontmatter[
+					this.settings.start_date_property
+				] as dayjs.Dayjs
+			).isSame(
+				previous_frontmatter[
+					this.settings.start_date_property
+				] as dayjs.Dayjs,
 			);
 			if (!result) {
 				changed.push('start_date');
@@ -885,17 +947,27 @@ export default class ProjectDatekeeper extends Plugin {
 			previous_frontmatter &&
 			Object.prototype.hasOwnProperty.call(
 				updated_frontmatter,
-				'end_date',
+				this.settings.end_date_property,
 			) &&
 			Object.prototype.hasOwnProperty.call(
 				previous_frontmatter,
-				'end_date',
+				this.settings.end_date_property,
 			) &&
-			updated_frontmatter.end_date &&
-			previous_frontmatter.end_date
+			updated_frontmatter[this.settings.end_date_property] &&
+			previous_frontmatter[this.settings.end_date_property] &&
+			updated_frontmatter[this.settings.end_date_property] instanceof
+				dayjs &&
+			previous_frontmatter[this.settings.end_date_property] instanceof
+				dayjs
 		) {
-			const result = updated_frontmatter.end_date.isSame(
-				previous_frontmatter.end_date,
+			const result = (
+				updated_frontmatter[
+					this.settings.end_date_property
+				] as dayjs.Dayjs
+			).isSame(
+				previous_frontmatter[
+					this.settings.end_date_property
+				] as dayjs.Dayjs,
 			);
 			if (!result) {
 				changed.push('end_date');
@@ -907,23 +979,24 @@ export default class ProjectDatekeeper extends Plugin {
 			previous_frontmatter &&
 			Object.prototype.hasOwnProperty.call(
 				updated_frontmatter,
-				'duration_wd',
+				this.settings.duration_wd_property,
 			) &&
 			Object.prototype.hasOwnProperty.call(
 				previous_frontmatter,
-				'duration_wd',
+				this.settings.duration_wd_property,
 			)
 		) {
 			const result =
-				updated_frontmatter.duration_wd ===
-				previous_frontmatter.duration_wd;
+				updated_frontmatter[this.settings.duration_wd_property] ===
+				previous_frontmatter[this.settings.duration_wd_property];
 			if (!result) {
 				changed.push('duration_wd');
 			}
 		}
 
 		if (
-			updated_frontmatter.responsible !== previous_frontmatter.responsible
+			updated_frontmatter[this.settings.responsible_property] !==
+			previous_frontmatter[this.settings.responsible_property]
 		) {
 			changed.push('responsible');
 		}
@@ -931,17 +1004,25 @@ export default class ProjectDatekeeper extends Plugin {
 		if (
 			updated_frontmatter &&
 			previous_frontmatter &&
-			updated_frontmatter.end_to_start &&
-			previous_frontmatter.end_to_start
+			updated_frontmatter[this.settings.end_to_start_property] &&
+			previous_frontmatter[this.settings.end_to_start_property]
 		) {
 			const result =
-				this.deep_set_equality_check(
-					updated_frontmatter.end_to_start,
-					previous_frontmatter.end_to_start,
+				deep_set_equality_check(
+					updated_frontmatter[
+						this.settings.end_to_start_property
+					] as Set<end_to_start_dep>,
+					previous_frontmatter[
+						this.settings.end_to_start_property
+					] as Set<end_to_start_dep>,
 				) ||
-				this.deep_set_equality_check(
-					previous_frontmatter.end_to_start,
-					updated_frontmatter.end_to_start,
+				deep_set_equality_check(
+					previous_frontmatter[
+						this.settings.end_to_start_property
+					] as Set<end_to_start_dep>,
+					updated_frontmatter[
+						this.settings.end_to_start_property
+					] as Set<end_to_start_dep>,
 				);
 			if (!result) {
 				changed.push('end_to_start');
@@ -951,17 +1032,25 @@ export default class ProjectDatekeeper extends Plugin {
 		if (
 			updated_frontmatter &&
 			previous_frontmatter &&
-			updated_frontmatter.start_to_start &&
-			previous_frontmatter.start_to_start
+			updated_frontmatter[this.settings.start_to_start_property] &&
+			previous_frontmatter[this.settings.start_to_start_property]
 		) {
 			const result =
-				this.deep_set_equality_check(
-					updated_frontmatter.start_to_start,
-					previous_frontmatter.start_to_start,
+				deep_set_equality_check(
+					updated_frontmatter[
+						this.settings.start_to_start_property
+					] as Set<end_to_start_dep>,
+					previous_frontmatter[
+						this.settings.start_to_start_property
+					] as Set<end_to_start_dep>,
 				) ||
-				this.deep_set_equality_check(
-					previous_frontmatter.start_to_start,
-					updated_frontmatter.start_to_start,
+				deep_set_equality_check(
+					previous_frontmatter[
+						this.settings.start_to_start_property
+					] as Set<end_to_start_dep>,
+					updated_frontmatter[
+						this.settings.start_to_start_property
+					] as Set<end_to_start_dep>,
 				);
 			if (!result) {
 				changed.push('start_to_start');
@@ -971,53 +1060,11 @@ export default class ProjectDatekeeper extends Plugin {
 		return changed;
 	}
 
-	private deep_set_equality_check(
-		a: Set<end_to_start_dep>,
-		b: Set<end_to_start_dep>,
-	): boolean {
-		if (a.size !== b.size) return false;
-		for (const item of a) {
-			const found = Array.from(b).find(
-				(b_item) =>
-					b_item.dependency_path === item.dependency_path &&
-					b_item.has_valid_tag === item.has_valid_tag,
-			);
-			if (!found) return false;
-		}
-		return true;
-	}
-
-	private deep_equality_check(
-		a: string | number,
-		b: string | number,
-	): boolean {
-		if (a === b) {
-			return true;
-		}
-
-		return false;
-	}
-
-	private deep_array_equality_check(
-		a: Array<string>,
-		b: Array<string>,
-	): boolean {
-		if (a.length !== b.length) {
-			return false;
-		}
-
-		const a_set = new Set(a);
-		const b_set = new Set(b);
-		const in_a_notin_b = new Set([...a_set].filter((x) => !b_set.has(x)));
-		const in_b_notin_a = new Set([...b_set].filter((x) => !a_set.has(x)));
-		return (
-			a_set.size === b_set.size &&
-			in_a_notin_b.size === 0 &&
-			in_b_notin_a.size === 0
-		);
-	}
-
 	private run_audit() {
+		if (this.working_days.length === 0) {
+			new Notice('All working days are disabled. Check settings', 10000);
+			return;
+		}
 		this.snapshots.forEach((current_saved_snapshot) => {
 			const end_to_start_deps = current_saved_snapshot.end_to_start;
 			if (!end_to_start_deps) {
@@ -1030,12 +1077,14 @@ export default class ProjectDatekeeper extends Plugin {
 				current_saved_snapshot,
 			);
 
-			const new_dates: updated_frontmatter | null =
-				this.calculate_new_dates(
-					current_saved_snapshot,
-					dependencies_start_dates,
-					dependencies_end_dates,
-				);
+			const new_dates: updated_frontmatter | null = calculate_new_dates(
+				current_saved_snapshot,
+				dependencies_start_dates,
+				dependencies_end_dates,
+				this.holiday_dates,
+				this.personal_calendar_dates,
+				this.working_days,
+			);
 
 			if (!new_dates) {
 				return;
@@ -1171,7 +1220,7 @@ export default class ProjectDatekeeper extends Plugin {
 		return true;
 	}
 
-	private async update_file(file_path: string) {
+	private async update_project_phase(file_path: string) {
 		console.debug('FILE UPDATE - updating: ', file_path);
 
 		const current_snapshot = this.snapshots.get(file_path);
@@ -1185,12 +1234,14 @@ export default class ProjectDatekeeper extends Plugin {
 			this.extract_dependency_end_dates(current_snapshot);
 
 		try {
-			const new_dates: updated_frontmatter | null =
-				this.calculate_new_dates(
-					current_snapshot,
-					dependencies_start_dates,
-					dependencies_end_dates,
-				);
+			const new_dates: updated_frontmatter | null = calculate_new_dates(
+				current_snapshot,
+				dependencies_start_dates,
+				dependencies_end_dates,
+				this.holiday_dates,
+				this.personal_calendar_dates,
+				this.working_days,
+			);
 
 			if (!new_dates) {
 				return;
@@ -1222,12 +1273,9 @@ export default class ProjectDatekeeper extends Plugin {
 		file_path: string,
 		updated_snapshot: ProjectPhase,
 	): Promise<boolean> {
+		console.debug('SAVE FILE - Saving: ', file_path, updated_snapshot);
 		const file = this.app.vault.getFileByPath(file_path);
 		if (!file || this.dag_lock) return false;
-
-		let applied = false;
-		const previous_snapshot = this.snapshots.get(file_path);
-		this.snapshots.set(file_path, updated_snapshot);
 
 		try {
 			await this.app.fileManager.processFrontMatter(
@@ -1235,175 +1283,43 @@ export default class ProjectDatekeeper extends Plugin {
 				(fm: unknown) => {
 					if (this.dag_lock) return;
 
-					if (!isProjectFrontMatter(fm)) {
+					if (!is_project_frontmatter(fm)) {
 						throw new Error('Invalid frontmatter structure');
 					}
-					if (updated_snapshot.start_date_strfmt) {
-						fm.start_date = updated_snapshot.start_date_strfmt;
+
+					const frontmatter = fm as unknown as Record<
+						string,
+						unknown
+					>;
+
+					if (
+						typeof updated_snapshot.start_date_strfmt === 'string'
+					) {
+						frontmatter[this.settings.start_date_property] =
+							updated_snapshot.start_date_strfmt;
 					}
-					if (updated_snapshot.end_date_strfmt) {
-						fm.end_date = updated_snapshot.end_date_strfmt;
+					if (
+						typeof updated_snapshot.start_date_strfmt === 'string'
+					) {
+						frontmatter[this.settings.end_date_property] =
+							updated_snapshot.end_date_strfmt;
 					}
-					if (updated_snapshot.duration_wd) {
-						fm.duration_wd = updated_snapshot.duration_wd;
+					if (typeof updated_snapshot.duration_wd === 'number') {
+						frontmatter[this.settings.duration_wd_property] =
+							updated_snapshot.duration_wd;
 					}
-					if (updated_snapshot.duration_total) {
-						fm.duration_total = updated_snapshot.duration_total;
+					if (typeof updated_snapshot.duration_total === 'number') {
+						frontmatter[this.settings.duration_total_property] =
+							updated_snapshot.duration_total;
 					}
-					applied = true;
+					return true;
 				},
 			);
 		} catch (error: unknown) {
-			if (applied && this.snapshots.get(file_path) === updated_snapshot) {
-				if (previous_snapshot) {
-					this.snapshots.set(file_path, previous_snapshot);
-				} else {
-					this.snapshots.delete(file_path);
-				}
-			}
-			throw error;
+			console.error('Error while saving frontmatter to file: ', error);
+			return false;
 		}
-
-		if (!applied) return false;
 		return true;
-	}
-
-	/**
-	 * Calculates new start and end dates based on frontmatter and upstream dependencies.
-	 *
-	 * Takes the frontmatter containing task metadata and an array of upstream dependency
-	 * end dates. Uses business day calculations while considering working days, holidays,
-	 * and personal calendars (including responsible person absences).
-	 *
-	 * If upstream dependencies exist, uses the latest one as the start date.
-	 * Otherwise uses the frontmatter's start_date. Adjusts to next business day if
-	 * start date falls on a non-working day.
-	 *
-	 * @param frontmatter - Front matter cache containing task metadata
-	 * @param upstream_dep_end_dates - Array of upstream dependency end dates
-	 * @returns Object containing calculated dates:
-	 *   - start_date: The calculated start date (Dayjs)
-	 *   - duration_wd: Duration in working days (number)
-	 *   - duration_total: Total duration in calendar days (number)
-	 *   - end_date: The calculated end date (Dayjs)
-	 */
-	private calculate_new_dates(
-		snapshot: ProjectPhase,
-		upstream_dep_start_dates: Set<Dayjs> | null,
-		upstream_dep_end_dates: Set<Dayjs> | null,
-	): updated_frontmatter | null {
-		console.debug('CALC NEW DATES - Received frontmatter: ', snapshot);
-		console.debug(
-			'CALC NEW DATES - Received start date deps: ',
-			upstream_dep_start_dates,
-		);
-		console.debug(
-			'CALC NEW DATES - Received end date deps: ',
-			upstream_dep_end_dates,
-		);
-		console.debug(
-			'CALC NEW DATES - Loaded general calendar dates: ',
-			this.holiday_dates,
-		);
-		console.debug(
-			'CALC NEW DATES - Loaded personal calendar dates: ',
-			this.personal_calendar_dates,
-		);
-
-		if (
-			!snapshot ||
-			!snapshot.is_valid ||
-			!Object.prototype.hasOwnProperty.call(snapshot, 'start_date') ||
-			!Object.prototype.hasOwnProperty.call(snapshot, 'duration_wd')
-		) {
-			return null;
-		}
-		dayjs.setWorkingWeekdays(this.working_days);
-
-		let responsible_key: string | null = null;
-
-		if (
-			snapshot &&
-			Object.prototype.hasOwnProperty.call(snapshot, 'responsible') &&
-			typeof snapshot.responsible === 'string'
-		) {
-			const responsible: string = snapshot.responsible;
-			responsible_key =
-				responsible
-					.replace(/^\[\[|\]\]$/g, '')
-					.split('|')[0]
-					?.trim()
-					.toUpperCase() || null;
-		}
-
-		// Single source of non-working days, deduplicated by formatted string
-		const nonworking = new Set<string>();
-		for (const d of this.holiday_dates)
-			nonworking.add(d.format('YYYY-MM-DD'));
-
-		const absences = responsible_key
-			? this.personal_calendar_dates.get(responsible_key)
-			: undefined;
-		if (absences) {
-			for (const d of absences) nonworking.add(d.format('YYYY-MM-DD'));
-		}
-
-		dayjs.setHolidays(Array.from(nonworking));
-
-		console.debug(
-			'CALC NEW DATES - Loaded holidays: ',
-			dayjs.getHolidays(),
-		);
-
-		const duration_wd = Number(snapshot.duration_wd);
-		let start_date: Dayjs | null = snapshot.start_date;
-
-		if (!start_date) {
-			return null;
-		}
-
-		if (upstream_dep_start_dates && upstream_dep_start_dates.size > 0) {
-			const min_dep_start_date: Dayjs | null = dayjs.min(
-				Array.from(upstream_dep_start_dates),
-			);
-
-			if (min_dep_start_date && dayjs(min_dep_start_date).isValid()) {
-				start_date = min_dep_start_date;
-			}
-		}
-
-		if (upstream_dep_end_dates && upstream_dep_end_dates.size > 0) {
-			const max_dep_end_date: Dayjs | null = dayjs.max(
-				Array.from(upstream_dep_end_dates),
-			);
-
-			if (max_dep_end_date && dayjs(max_dep_end_date).isValid()) {
-				start_date = dayjs.max(max_dep_end_date, start_date);
-			}
-		}
-
-		if (
-			!start_date.isValid() ||
-			!Number.isInteger(duration_wd) ||
-			duration_wd <= 0
-		) {
-			throw new Error('Invalid start_date or duration_wd');
-		}
-
-		while (!start_date.isBusinessDay()) {
-			start_date = start_date.nextBusinessDay();
-		}
-
-		const end_date = start_date.businessDaysAdd(duration_wd);
-		const duration_total = end_date.diff(start_date, 'days');
-
-		console.debug('CALC NEW DATES - Calculated new dates: ', {
-			start_date,
-			duration_wd,
-			duration_total,
-			end_date,
-		});
-		return { start_date, duration_wd, duration_total, end_date };
 	}
 
 	private extract_dependency_end_dates(
@@ -1447,6 +1363,7 @@ export default class ProjectDatekeeper extends Plugin {
 				return null;
 			}
 			dependencies_end_dates.add(dependency_end_date);
+			return;
 		});
 
 		return dependencies_end_dates;
@@ -1497,6 +1414,7 @@ export default class ProjectDatekeeper extends Plugin {
 				return null;
 			}
 			dependencies_start_dates.add(dependency_start_date);
+			return;
 		});
 
 		return dependencies_start_dates;

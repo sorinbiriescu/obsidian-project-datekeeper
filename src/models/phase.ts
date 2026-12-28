@@ -14,6 +14,8 @@ import { start_date_frontmatter, end_date_frontmatter } from '../types/phase';
 import { updated_frontmatter } from '../types/main';
 import { end_to_start_dep, start_to_start_dep } from '../types/shared';
 
+import { ProjectDatekeeperSettings, DEFAULT_SETTINGS } from '../settings';
+
 export class ProjectPhase {
 	[key: string]:
 		| string
@@ -74,11 +76,28 @@ export class ProjectPhase {
 
 export default class ProjectPhaseFactory {
 	private metadata_cache: MetadataCache;
+	private settings: ProjectDatekeeperSettings;
 	private validation_tag: string;
 
-	constructor(metadata_cache: MetadataCache, validation_tag: string) {
+	constructor(
+		metadata_cache: MetadataCache,
+		settings: ProjectDatekeeperSettings,
+	) {
 		this.metadata_cache = metadata_cache;
-		this.validation_tag = validation_tag;
+		this.settings = DEFAULT_SETTINGS;
+		if (settings) {
+			this.settings = settings;
+		}
+		this.validation_tag = DEFAULT_SETTINGS.validation_tag;
+		if (
+			Object.prototype.hasOwnProperty.call(
+				this.settings,
+				'validation_tag',
+			) &&
+			this.settings.validation_tag
+		) {
+			this.validation_tag = this.settings.validation_tag;
+		}
 	}
 
 	generate_project_snapshot(file_path: string): ProjectPhase | null {
@@ -108,7 +127,7 @@ export default class ProjectPhaseFactory {
 			const validate_tag = this.validate_tag(
 				file_path,
 				frontmatter,
-				this.validation_tag,
+				this.settings.validation_tag,
 			);
 
 			if (!validate_tag) {
@@ -261,7 +280,7 @@ export default class ProjectPhaseFactory {
 			const validate_tag = this.validate_tag(
 				file_path,
 				frontmatter,
-				this.validation_tag,
+				this.settings.validation_tag,
 			);
 
 			if (!validate_tag) {
@@ -406,8 +425,8 @@ export default class ProjectPhaseFactory {
 
 		const tags: string[] | null = (frontmatter.tags as string[]) || null;
 		if (tags && tags.length !== 0) {
-			const test_result = tags.filter((tag) => tag === validation_tag);
-			if (test_result.length > 0) {
+			const tag_validation = tags.some((tag) => tag === validation_tag);
+			if (tag_validation) {
 				return true;
 			}
 		}
@@ -431,13 +450,17 @@ export default class ProjectPhaseFactory {
 	private extract_start_date(
 		frontmatter: FrontMatterCache,
 	): start_date_frontmatter | null {
-		if (!Object.prototype.hasOwnProperty.call(frontmatter, 'start_date')) {
+		if (
+			!Object.prototype.hasOwnProperty.call(
+				frontmatter,
+				this.settings.start_date_property,
+			)
+		) {
 			return null;
 		}
 
 		const extracted_start_date: string | null =
-			String((frontmatter as { start_date?: unknown }).start_date) ||
-			null;
+			String(frontmatter[this.settings.start_date_property]) || null;
 		if (
 			extracted_start_date === null ||
 			extracted_start_date === '' ||
@@ -469,12 +492,17 @@ export default class ProjectPhaseFactory {
 	private extract_end_date(
 		frontmatter: FrontMatterCache,
 	): end_date_frontmatter | null {
-		if (!Object.prototype.hasOwnProperty.call(frontmatter, 'end_date')) {
+		if (
+			!Object.prototype.hasOwnProperty.call(
+				frontmatter,
+				this.settings.end_date_property,
+			)
+		) {
 			return null;
 		}
 
 		const extracted_end_date: string | null =
-			String((frontmatter as { end_date?: unknown }).end_date) || null;
+			String(frontmatter[this.settings.end_date_property]) || null;
 		if (
 			extracted_end_date === null ||
 			extracted_end_date === '' ||
@@ -503,15 +531,17 @@ export default class ProjectPhaseFactory {
 	}
 
 	private extract_duration(frontmatter: FrontMatterCache): number | null {
-		if (!Object.prototype.hasOwnProperty.call(frontmatter, 'duration_wd')) {
+		if (
+			!Object.prototype.hasOwnProperty.call(
+				frontmatter,
+				this.settings.duration_wd_property,
+			)
+		) {
 			return null;
 		}
 
-		const extracted_duration_raw = (
-			frontmatter as { duration_wd?: unknown }
-		).duration_wd;
 		const extracted_duration: number | null =
-			Number(extracted_duration_raw) || null;
+			Number(frontmatter[this.settings.duration_wd_property]) || null;
 
 		// Check if it's a valid number and an integer
 		if (
@@ -564,7 +594,7 @@ export default class ProjectPhaseFactory {
 			if (
 				!Object.prototype.hasOwnProperty.call(link, 'key') ||
 				!Object.prototype.hasOwnProperty.call(link, 'link') ||
-				!link.key.startsWith('end_to_start')
+				!link.key.startsWith(this.settings.end_to_start_property)
 			) {
 				return;
 			} else {
@@ -596,7 +626,7 @@ export default class ProjectPhaseFactory {
 					const is_tag_valid = this.validate_tag(
 						dep_file.path,
 						dep_file_frontmatter,
-						this.validation_tag,
+						this.settings.validation_tag,
 					);
 					dependencies_paths.add({
 						dependency_path: dep_file.path,
@@ -620,7 +650,7 @@ export default class ProjectPhaseFactory {
 			if (
 				!Object.prototype.hasOwnProperty.call(link, 'key') ||
 				!Object.prototype.hasOwnProperty.call(link, 'link') ||
-				!link.key.startsWith('start_to_start')
+				!link.key.startsWith(this.settings.start_to_start_property)
 			) {
 				return;
 			} else {
@@ -652,7 +682,7 @@ export default class ProjectPhaseFactory {
 					const is_tag_valid = this.validate_tag(
 						dep_file.path,
 						dep_file_frontmatter,
-						this.validation_tag,
+						this.settings.validation_tag,
 					);
 					dependencies_paths.add({
 						dependency_path: dep_file.path,
@@ -667,17 +697,22 @@ export default class ProjectPhaseFactory {
 	}
 
 	private extract_responsible(frontmatter: FrontMatterCache): string | null {
-		if (!Object.prototype.hasOwnProperty.call(frontmatter, 'responsible')) {
+		if (
+			!Object.prototype.hasOwnProperty.call(
+				frontmatter,
+				this.settings.responsible_property,
+			)
+		) {
 			return null;
 		}
 		const extracted_responsible: string | null =
-			String((frontmatter as { responsible?: unknown }).responsible) ||
-			null;
+			(frontmatter[this.settings.responsible_property] as string) || null;
 
 		if (typeof extracted_responsible !== 'string') {
 			return null;
 		} else {
-			return extracted_responsible;
+			const cleaned_responsible = extracted_responsible.toUpperCase();
+			return cleaned_responsible;
 		}
 	}
 }
