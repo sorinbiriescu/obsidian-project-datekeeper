@@ -16,7 +16,7 @@ import { end_to_start_dep, start_to_start_dep } from '../types/shared';
 
 import { ProjectDatekeeperSettings, DEFAULT_SETTINGS } from '../settings';
 
-export class ProjectPhase {
+export class ProjectPhaseSnapshot {
 	[key: string]:
 		| string
 		| boolean
@@ -33,6 +33,7 @@ export class ProjectPhase {
 
 	start_date: Dayjs | null;
 	start_date_strfmt: string | null;
+	fixed_start_date: boolean;
 	end_date: Dayjs | null;
 	end_date_strfmt: string | null;
 	duration_wd: number | null;
@@ -48,6 +49,7 @@ export class ProjectPhase {
 		issues_list: string[],
 		start_date: Dayjs | null,
 		start_date_strfmt: string | null,
+		fixed_start_date: boolean,
 		end_date: Dayjs | null,
 		end_date_strfmt: string | null,
 		duration_wd: number | null,
@@ -64,6 +66,7 @@ export class ProjectPhase {
 
 		this.start_date = start_date;
 		this.start_date_strfmt = start_date_strfmt;
+		this.fixed_start_date = fixed_start_date;
 		this.end_date = end_date;
 		this.end_date_strfmt = end_date_strfmt;
 		this.duration_wd = duration_wd;
@@ -100,7 +103,7 @@ export default class ProjectPhaseFactory {
 		}
 	}
 
-	generate_project_snapshot(file_path: string): ProjectPhase | null {
+	generate_project_snapshot(file_path: string): ProjectPhaseSnapshot | null {
 		const file_cache = this.metadata_cache.getCache(file_path);
 
 		if (!(
@@ -140,6 +143,9 @@ export default class ProjectPhaseFactory {
 				issues_list.push('start_date');
 			}
 
+			const fixed_start_date_flag_parsing_result: boolean =
+				this.extract_fixed_start_date_flag(frontmatter);
+
 			const end_date_parsing_result: end_date_frontmatter | null =
 				this.extract_end_date(frontmatter);
 			if (
@@ -159,7 +165,7 @@ export default class ProjectPhaseFactory {
 			const responsible_parsing_result =
 				this.extract_responsible(frontmatter);
 			if (!responsible_parsing_result) {
-				issues_list.push('responsible')
+				issues_list.push('responsible');
 			}
 
 			const frontmatter_links = file_cache.frontmatterLinks;
@@ -199,13 +205,14 @@ export default class ProjectPhaseFactory {
 				}
 			}
 
-			const project_phase_snapshot = new ProjectPhase(
+			const project_phase_snapshot = new ProjectPhaseSnapshot(
 				file_path,
 				validate_tag,
 				false,
 				issues_list,
 				start_date_parsing_result?.start_date ?? null,
 				start_date_parsing_result?.start_date_strfmt ?? null,
+				fixed_start_date_flag_parsing_result,
 				end_date_parsing_result?.end_date ?? null,
 				end_date_parsing_result?.end_date_strfmt ?? null,
 				duration_parsing_result,
@@ -227,7 +234,7 @@ export default class ProjectPhaseFactory {
 	generate_static_project_snapshot(
 		file_path: string,
 		new_dates: updated_frontmatter,
-	): ProjectPhase | null {
+	): ProjectPhaseSnapshot | null {
 		const file_cache = this.metadata_cache.getCache(file_path);
 
 		if (!(
@@ -261,6 +268,8 @@ export default class ProjectPhaseFactory {
 			) {
 				issues_list.push('start_date');
 			}
+			const fixed_start_date_flag_parsing_result: boolean =
+				this.extract_fixed_start_date_flag(frontmatter);
 
 			const end_date_parsing_result =
 				this.parse_static_end_date(new_dates);
@@ -287,7 +296,7 @@ export default class ProjectPhaseFactory {
 			const responsible_parsing_result =
 				this.extract_responsible(frontmatter);
 			if (!responsible_parsing_result) {
-				issues_list.push('responsible')
+				issues_list.push('responsible');
 			}
 
 			const frontmatter_links = file_cache.frontmatterLinks;
@@ -325,13 +334,14 @@ export default class ProjectPhaseFactory {
 				}
 			}
 
-			const project_phase_snapshot = new ProjectPhase(
+			const project_phase_snapshot = new ProjectPhaseSnapshot(
 				file_path,
 				validate_tag,
 				false,
 				issues_list,
 				start_date_parsing_result?.start_date ?? null,
 				start_date_parsing_result?.start_date_strfmt ?? null,
+				fixed_start_date_flag_parsing_result,
 				end_date_parsing_result?.end_date ?? null,
 				end_date_parsing_result?.end_date_strfmt ?? null,
 				duration_wd_parsing_result,
@@ -367,7 +377,9 @@ export default class ProjectPhaseFactory {
 		return false;
 	}
 
-	private validate_object(project_phase_obj: ProjectPhase): ProjectPhase {
+	private validate_object(
+		project_phase_obj: ProjectPhaseSnapshot,
+	): ProjectPhaseSnapshot {
 		if (
 			project_phase_obj.start_date &&
 			project_phase_obj.end_date &&
@@ -406,6 +418,24 @@ export default class ProjectPhaseFactory {
 			const start_date = dayjs(extracted_start_date, 'YYYY-MM-DD');
 			return { start_date_strfmt, start_date };
 		}
+	}
+
+	private extract_fixed_start_date_flag(
+		frontmatter: FrontMatterCache,
+	): boolean {
+		if (
+			!Object.prototype.hasOwnProperty.call(
+				frontmatter,
+				this.settings.fixed_start_date_property,
+			)
+		) {
+			return false;
+		}
+
+		const extracted_fixed_start_date_flag: boolean =
+			(frontmatter[this.settings.fixed_start_date_property] as boolean) ||
+			false;
+		return extracted_fixed_start_date_flag;
 	}
 
 	private parse_static_start_date(

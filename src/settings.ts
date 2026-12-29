@@ -3,6 +3,7 @@ import ProjectDatekeeper from './main';
 
 export interface ProjectDatekeeperSettings {
 	start_date_property: string;
+	fixed_start_date_property: string;
 	end_date_property: string;
 	duration_wd_property: string;
 	duration_total_property: string;
@@ -22,6 +23,7 @@ export interface ProjectDatekeeperSettings {
 
 export const DEFAULT_SETTINGS: ProjectDatekeeperSettings = {
 	start_date_property: 'start_date',
+	fixed_start_date_property: 'fixed_start_date',
 	end_date_property: 'end_date',
 	duration_wd_property: 'duration_wd',
 	duration_total_property: 'duration_total',
@@ -62,6 +64,14 @@ export class ProjectDatekeeperSettingsTab extends PluginSettingTab {
 				type: 'text',
 				key: 'start_date_property',
 				placeholder: DEFAULT_SETTINGS.start_date_property,
+			},
+		}
+		const fixed_start_date_setting: SettingDefinitionItem = {
+			name: 'Fixed start date property',
+			control: {
+				type: 'text',
+				key: 'fixed_start_date_property',
+				placeholder: DEFAULT_SETTINGS.fixed_start_date_property,
 			},
 		}
 		const end_date_setting: SettingDefinitionItem = {
@@ -172,6 +182,7 @@ export class ProjectDatekeeperSettingsTab extends PluginSettingTab {
 		}
 		const settings: SettingDefinitionItem[] = [validation_tag_setting,
 			start_date_setting,
+			fixed_start_date_setting,
 			end_date_setting,
 			duration_wd_setting,
 			duration_total_setting,

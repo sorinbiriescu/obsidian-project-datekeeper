@@ -21,8 +21,8 @@ import {
 	DEFAULT_SETTINGS,
 	ProjectDatekeeperSettingsTab,
 } from './settings';
-import { PMAuditSidebarView, PM_DATES_UPDATE_AUDIT_VIEW } from './audit_view';
-import ProjectPhaseFactory, { ProjectPhase } from './models/phase';
+import { PMAuditSidebarView, PM_DATES_UPDATE_AUDIT_VIEW } from './views/audit_view';
+import ProjectPhaseFactory, { ProjectPhaseSnapshot } from './models/phase';
 
 import { start_to_start_dep, end_to_start_dep } from './types/shared';
 import { audit_result, updated_frontmatter } from './types/main';
@@ -33,7 +33,7 @@ import {
 	deep_set_equality_check,
 } from './utils/utils';
 
-import { calculate_new_dates, split_date_range } from './dates/date_utils';
+import { calculate_new_dates, split_date_range } from './dates/date_ops';
 declare module 'obsidian' {
 	interface MetadataCache {
 		getCachedFiles(): string[];
@@ -49,7 +49,7 @@ export default class ProjectDatekeeper extends Plugin {
 	working_days: number[] = [0, 1, 2, 3, 4, 5, 6]; // Sunday = 0
 	tag_filter = 'no_validation_tag_found';
 
-	snapshots: Map<string, ProjectPhase> = new Map();
+	snapshots: Map<string, ProjectPhaseSnapshot> = new Map();
 	start_to_start_dependency_graph: Map<string, string[]> = new Map();
 	end_to_start_dependency_graph: Map<string, string[]> = new Map();
 	start_to_start_dependents_graph: Map<string, string[]> = new Map();
@@ -248,10 +248,10 @@ export default class ProjectDatekeeper extends Plugin {
 			return false;
 		}
 
-		const previous_project_phase_snapshot: ProjectPhase | null =
+		const previous_project_phase_snapshot: ProjectPhaseSnapshot | null =
 			this.snapshots.get(file.path) ?? null;
 
-		const updated_project_phase_snapshot: ProjectPhase | null =
+		const updated_project_phase_snapshot: ProjectPhaseSnapshot | null =
 			this.ProjectPhaseFactory.generate_project_snapshot(file.path);
 
 		if (!updated_project_phase_snapshot) {
@@ -332,8 +332,8 @@ export default class ProjectDatekeeper extends Plugin {
 	}
 
 	private analyze_changes(
-		updatedSnapshot: ProjectPhase,
-		previousSnapshot: ProjectPhase | null,
+		updatedSnapshot: ProjectPhaseSnapshot,
+		previousSnapshot: ProjectPhaseSnapshot | null,
 	): string[] {
 		const changes: string[] = [];
 		if (previousSnapshot) {
@@ -537,7 +537,7 @@ export default class ProjectDatekeeper extends Plugin {
 			if (!file_cache || !this.validate_file(file_path, file_cache)) {
 				continue;
 			}
-			const project_phase: ProjectPhase | null =
+			const project_phase: ProjectPhaseSnapshot | null =
 				this.ProjectPhaseFactory.generate_project_snapshot(file_path);
 
 			if (project_phase && project_phase.is_valid) {
@@ -864,8 +864,8 @@ export default class ProjectDatekeeper extends Plugin {
 	 *   - changed: Properties with different values between the two states
 	 */
 	private check_frontmatter_differences(
-		updated_frontmatter: ProjectPhase,
-		previous_frontmatter: ProjectPhase,
+		updated_frontmatter: ProjectPhaseSnapshot,
+		previous_frontmatter: ProjectPhaseSnapshot,
 	): string[] {
 		const changed: string[] = [];
 
@@ -1215,7 +1215,7 @@ export default class ProjectDatekeeper extends Plugin {
 
 	private async save_updated_frontmatter(
 		file_path: string,
-		updated_snapshot: ProjectPhase,
+		updated_snapshot: ProjectPhaseSnapshot,
 	): Promise<boolean> {
 		const file = this.app.vault.getFileByPath(file_path);
 		if (!file || this.dag_lock) return false;
@@ -1266,7 +1266,7 @@ export default class ProjectDatekeeper extends Plugin {
 	}
 
 	private extract_dependency_end_dates(
-		snapshot: ProjectPhase,
+		snapshot: ProjectPhaseSnapshot,
 	): Set<Dayjs> | null {
 		const dependencies_end_dates: Set<Dayjs> = new Set();
 		const end_to_start_deps = snapshot.end_to_start;
@@ -1313,7 +1313,7 @@ export default class ProjectDatekeeper extends Plugin {
 	}
 
 	private extract_dependency_start_dates(
-		snapshot: ProjectPhase,
+		snapshot: ProjectPhaseSnapshot,
 	): Set<Dayjs> | null {
 		const start_to_start_deps = snapshot.start_to_start;
 		if (!start_to_start_deps) {

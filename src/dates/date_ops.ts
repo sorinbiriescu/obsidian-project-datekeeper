@@ -1,6 +1,6 @@
 import dayjs, { Dayjs } from 'dayjs';
 
-import { ProjectPhase } from '../models/phase';
+import { ProjectPhaseSnapshot } from '../models/phase';
 import { updated_frontmatter } from '../types/main';
 
 /**
@@ -23,7 +23,7 @@ import { updated_frontmatter } from '../types/main';
  *   - end_date: The calculated end date (Dayjs)
  */
 export function calculate_new_dates(
-	snapshot: ProjectPhase,
+	snapshot: ProjectPhaseSnapshot,
 	upstream_dep_start_dates: Set<Dayjs> | null,
 	upstream_dep_end_dates: Set<Dayjs> | null,
 	holiday_dates: Set<Dayjs>,
@@ -70,8 +70,6 @@ export function calculate_new_dates(
 
 	dayjs.setHolidays(Array.from(nonworking));
 
-
-
 	const duration_wd = Number(snapshot.duration_wd);
 	let start_date: Dayjs | null = snapshot.start_date;
 
@@ -79,24 +77,27 @@ export function calculate_new_dates(
 		return null;
 	}
 
-	if (upstream_dep_end_dates && upstream_dep_end_dates.size > 0) {
-		const max_dep_end_date: Dayjs | null = dayjs.max(
-			Array.from(upstream_dep_end_dates),
-		);
+	const fixed_start = snapshot.fixed_start_date;
+	if (!fixed_start) {
+		if (upstream_dep_end_dates && upstream_dep_end_dates.size > 0) {
+			const max_dep_end_date: Dayjs | null = dayjs.max(
+				Array.from(upstream_dep_end_dates),
+			);
 
-		if (max_dep_end_date && dayjs(max_dep_end_date).isValid()) {
-			start_date = dayjs.max(max_dep_end_date);
+			if (max_dep_end_date && dayjs(max_dep_end_date).isValid()) {
+				start_date = dayjs.max(max_dep_end_date);
+			}
 		}
-	}
 
-	if (upstream_dep_start_dates && upstream_dep_start_dates.size > 0) {
-		const min_dep_start_date: Dayjs | null = dayjs.max(
-			Array.from(upstream_dep_start_dates),
-		);
+		if (upstream_dep_start_dates && upstream_dep_start_dates.size > 0) {
+			const min_dep_start_date: Dayjs | null = dayjs.max(
+				Array.from(upstream_dep_start_dates),
+			);
 
-		if (min_dep_start_date && dayjs(min_dep_start_date).isValid()) {
-			if (start_date < min_dep_start_date) {
-				start_date = min_dep_start_date;
+			if (min_dep_start_date && dayjs(min_dep_start_date).isValid()) {
+				if (start_date < min_dep_start_date) {
+					start_date = min_dep_start_date;
+				}
 			}
 		}
 	}
