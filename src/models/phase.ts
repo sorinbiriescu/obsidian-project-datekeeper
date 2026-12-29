@@ -34,6 +34,7 @@ export class ProjectPhaseSnapshot {
 	start_date: Dayjs | null;
 	start_date_strfmt: string | null;
 	fixed_start_date: boolean;
+	start_date_lag: number | null;
 	end_date: Dayjs | null;
 	end_date_strfmt: string | null;
 	duration_wd: number | null;
@@ -50,6 +51,7 @@ export class ProjectPhaseSnapshot {
 		start_date: Dayjs | null,
 		start_date_strfmt: string | null,
 		fixed_start_date: boolean,
+		start_date_lag: number | null,
 		end_date: Dayjs | null,
 		end_date_strfmt: string | null,
 		duration_wd: number | null,
@@ -67,6 +69,7 @@ export class ProjectPhaseSnapshot {
 		this.start_date = start_date;
 		this.start_date_strfmt = start_date_strfmt;
 		this.fixed_start_date = fixed_start_date;
+		this.start_date_lag = start_date_lag;
 		this.end_date = end_date;
 		this.end_date_strfmt = end_date_strfmt;
 		this.duration_wd = duration_wd;
@@ -146,6 +149,9 @@ export default class ProjectPhaseFactory {
 			const fixed_start_date_flag_parsing_result: boolean =
 				this.extract_fixed_start_date_flag(frontmatter);
 
+			const start_date_lag_result: number | null =
+				this.extract_start_date_lag(frontmatter);
+
 			const end_date_parsing_result: end_date_frontmatter | null =
 				this.extract_end_date(frontmatter);
 			if (
@@ -213,6 +219,7 @@ export default class ProjectPhaseFactory {
 				start_date_parsing_result?.start_date ?? null,
 				start_date_parsing_result?.start_date_strfmt ?? null,
 				fixed_start_date_flag_parsing_result,
+				start_date_lag_result,
 				end_date_parsing_result?.end_date ?? null,
 				end_date_parsing_result?.end_date_strfmt ?? null,
 				duration_parsing_result,
@@ -270,6 +277,9 @@ export default class ProjectPhaseFactory {
 			}
 			const fixed_start_date_flag_parsing_result: boolean =
 				this.extract_fixed_start_date_flag(frontmatter);
+
+			const start_date_lag_result: number | null =
+				this.extract_start_date_lag(frontmatter);
 
 			const end_date_parsing_result =
 				this.parse_static_end_date(new_dates);
@@ -342,6 +352,7 @@ export default class ProjectPhaseFactory {
 				start_date_parsing_result?.start_date ?? null,
 				start_date_parsing_result?.start_date_strfmt ?? null,
 				fixed_start_date_flag_parsing_result,
+				start_date_lag_result,
 				end_date_parsing_result?.end_date ?? null,
 				end_date_parsing_result?.end_date_strfmt ?? null,
 				duration_wd_parsing_result,
@@ -426,14 +437,14 @@ export default class ProjectPhaseFactory {
 		if (
 			!Object.prototype.hasOwnProperty.call(
 				frontmatter,
-				this.settings.fixed_start_date_property,
+				this.settings.is_fixed_start_date_property,
 			)
 		) {
 			return false;
 		}
 
 		const extracted_fixed_start_date_flag: boolean =
-			(frontmatter[this.settings.fixed_start_date_property] as boolean) ||
+			(frontmatter[this.settings.is_fixed_start_date_property] as boolean) ||
 			false;
 		return extracted_fixed_start_date_flag;
 	}
@@ -451,6 +462,31 @@ export default class ProjectPhaseFactory {
 		const start_date = new_dates.start_date;
 		const start_date_strfmt = start_date.format('YYYY-MM-DD');
 		return { start_date_strfmt, start_date };
+	}
+
+	private extract_start_date_lag(frontmatter: FrontMatterCache): number | null {
+		if (
+			!Object.prototype.hasOwnProperty.call(
+				frontmatter,
+				this.settings.start_date_lag_property,
+			)
+		) {
+			return null;
+		}
+
+		const extracted_start_date_lag: number | null =
+			Number(frontmatter[this.settings.start_date_lag_property]) || null;
+
+		// Check if it's a valid number and an integer
+		if (
+			extracted_start_date_lag === null ||
+			extracted_start_date_lag <= 0 ||
+			!Number.isInteger(extracted_start_date_lag)
+		) {
+			return null;
+		} else {
+			return extracted_start_date_lag;
+		}
 	}
 
 	private extract_end_date(

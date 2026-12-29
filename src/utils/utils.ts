@@ -1,10 +1,5 @@
-import { ProjectFrontMatter } from '../types/main';
-
 import { start_to_start_dep, end_to_start_dep } from '../types/shared';
 
-export function is_project_frontmatter(fm: unknown): fm is ProjectFrontMatter {
-	return typeof fm === 'object' && fm !== null;
-}
 
 export function parse_cal_string_to_cal_json(cal_content: string): JSON | null {
 	try {

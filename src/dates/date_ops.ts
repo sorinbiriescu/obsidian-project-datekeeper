@@ -30,6 +30,10 @@ export function calculate_new_dates(
 	personal_calendar_dates: Map<string, Set<Dayjs>>,
 	working_days: number[],
 ): updated_frontmatter | null {
+
+
+
+
 	if (
 		!snapshot ||
 		!snapshot.is_valid ||
@@ -56,21 +60,25 @@ export function calculate_new_dates(
 				.toUpperCase() || null;
 	}
 
-	const nonworking = new Set<string>();
+	const nonworking_days = new Set<string>();
 	for (const d of holiday_dates) {
-		nonworking.add(d.format('YYYY-MM-DD'));
+		nonworking_days.add(d.format('YYYY-MM-DD'));
 	}
 
-	const absences = responsible_key
+	const responsible_nonworking_days = responsible_key
 		? personal_calendar_dates.get(responsible_key)
 		: undefined;
-	if (absences) {
-		for (const d of absences) nonworking.add(d.format('YYYY-MM-DD'));
+	if (responsible_nonworking_days) {
+		for (const d of responsible_nonworking_days) nonworking_days.add(d.format('YYYY-MM-DD'));
 	}
 
-	dayjs.setHolidays(Array.from(nonworking));
+
+
+
+	dayjs.setHolidays(Array.from(nonworking_days));
 
 	const duration_wd = Number(snapshot.duration_wd);
+	const start_date_lag = Number(snapshot.start_date_lag)
 	let start_date: Dayjs | null = snapshot.start_date;
 
 	if (!start_date) {
@@ -99,6 +107,13 @@ export function calculate_new_dates(
 					start_date = min_dep_start_date;
 				}
 			}
+		}
+
+		if (start_date_lag && !Number.isNaN(start_date_lag)) {
+
+
+			start_date = start_date.businessDaysAdd(start_date_lag)
+
 		}
 	}
 

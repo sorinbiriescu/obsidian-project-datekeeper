@@ -29,7 +29,6 @@ import { audit_result, updated_frontmatter } from './types/main';
 import { AsyncQueue } from './models/async_queue';
 import {
 	parse_cal_string_to_cal_json,
-	is_project_frontmatter,
 	deep_set_equality_check,
 } from './utils/utils';
 
@@ -1230,7 +1229,7 @@ export default class ProjectDatekeeper extends Plugin {
 					// 	throw new Error('Invalid frontmatter structure');
 					// }
 
-					const frontmatter = fm as unknown as Record<
+					const frontmatter = fm as Record<
 						string,
 						unknown
 					>;
