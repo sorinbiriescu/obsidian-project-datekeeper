@@ -1,6 +1,5 @@
 import { start_to_start_dep, end_to_start_dep } from '../types/shared';
 
-
 export function parse_cal_string_to_cal_json(cal_content: string): JSON | null {
 	try {
 		const cal_json: unknown = JSON.parse(cal_content);

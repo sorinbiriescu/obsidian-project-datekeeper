@@ -11,6 +11,7 @@ export interface ProjectDatekeeperSettings {
 	end_to_start_property: string;
 	start_to_start_property: string;
 	validation_tag: string;
+	update_limit: number;
 	responsible_property: string;
 	calendar_folder: string;
 	is_monday_working: boolean;
@@ -32,6 +33,7 @@ export const DEFAULT_SETTINGS: ProjectDatekeeperSettings = {
 	end_to_start_property: 'end_to_start',
 	start_to_start_property: 'start_to_start',
 	validation_tag: 'project_phase',
+	update_limit: 0,
 	responsible_property: 'responsible',
 	calendar_folder: 'CALENDARS',
 	is_monday_working: true,
@@ -132,6 +134,15 @@ export class ProjectDatekeeperSettingsTab extends PluginSettingTab {
 				placeholder: DEFAULT_SETTINGS.responsible_property,
 			},
 		}
+		const update_limit_setting: SettingDefinitionItem = {
+			name: 'Update limit (days)',
+			control: {
+				type: 'number',
+				key: 'update_limit',
+				min: 0,
+				defaultValue: DEFAULT_SETTINGS.update_limit
+			},
+		}
 		const calendar_setting: SettingDefinitionItem = {
 			name: 'Calendars folder',
 			control: {
@@ -200,6 +211,7 @@ export class ProjectDatekeeperSettingsTab extends PluginSettingTab {
 			end_to_start_setting,
 			start_to_start_setting,
 			responsible_setting,
+			update_limit_setting,
 			calendar_setting,
 			is_monday_working_day_toggle,
 			is_tuesday_working_day_toggle,

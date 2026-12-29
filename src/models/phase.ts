@@ -444,8 +444,9 @@ export default class ProjectPhaseFactory {
 		}
 
 		const extracted_fixed_start_date_flag: boolean =
-			(frontmatter[this.settings.is_fixed_start_date_property] as boolean) ||
-			false;
+			(frontmatter[
+				this.settings.is_fixed_start_date_property
+			] as boolean) || false;
 		return extracted_fixed_start_date_flag;
 	}
 
@@ -464,7 +465,9 @@ export default class ProjectPhaseFactory {
 		return { start_date_strfmt, start_date };
 	}
 
-	private extract_start_date_lag(frontmatter: FrontMatterCache): number | null {
+	private extract_start_date_lag(
+		frontmatter: FrontMatterCache,
+	): number | null {
 		if (
 			!Object.prototype.hasOwnProperty.call(
 				frontmatter,

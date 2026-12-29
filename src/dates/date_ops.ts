@@ -29,11 +29,8 @@ export function calculate_new_dates(
 	holiday_dates: Set<Dayjs>,
 	personal_calendar_dates: Map<string, Set<Dayjs>>,
 	working_days: number[],
+	update_limit: number,
 ): updated_frontmatter | null {
-
-
-
-
 	if (
 		!snapshot ||
 		!snapshot.is_valid ||
@@ -69,16 +66,15 @@ export function calculate_new_dates(
 		? personal_calendar_dates.get(responsible_key)
 		: undefined;
 	if (responsible_nonworking_days) {
-		for (const d of responsible_nonworking_days) nonworking_days.add(d.format('YYYY-MM-DD'));
+		for (const d of responsible_nonworking_days)
+			nonworking_days.add(d.format('YYYY-MM-DD'));
 	}
-
-
-
 
 	dayjs.setHolidays(Array.from(nonworking_days));
 
 	const duration_wd = Number(snapshot.duration_wd);
-	const start_date_lag = Number(snapshot.start_date_lag)
+	const start_date_lag = Number(snapshot.start_date_lag);
+	const update_date_limit = get_update_date_limit(update_limit);
 	let start_date: Dayjs | null = snapshot.start_date;
 
 	if (!start_date) {
@@ -93,7 +89,16 @@ export function calculate_new_dates(
 			);
 
 			if (max_dep_end_date && dayjs(max_dep_end_date).isValid()) {
-				start_date = dayjs.max(max_dep_end_date);
+				if (
+					update_limit > 0 &&
+					update_date_limit &&
+					max_dep_end_date > update_date_limit
+				) {
+					start_date = max_dep_end_date;
+				}
+				if (update_limit === 0) {
+					start_date = max_dep_end_date;
+				}
 			}
 		}
 
@@ -104,16 +109,22 @@ export function calculate_new_dates(
 
 			if (min_dep_start_date && dayjs(min_dep_start_date).isValid()) {
 				if (start_date < min_dep_start_date) {
-					start_date = min_dep_start_date;
+					if (
+						update_limit > 0 &&
+						update_date_limit &&
+						min_dep_start_date > update_date_limit
+					) {
+						start_date = min_dep_start_date;
+					}
+					if (update_limit === 0) {
+						start_date = min_dep_start_date;
+					}
 				}
 			}
 		}
 
 		if (start_date_lag && !Number.isNaN(start_date_lag)) {
-
-
-			start_date = start_date.businessDaysAdd(start_date_lag)
-
+			start_date = start_date.businessDaysAdd(start_date_lag);
 		}
 	}
 
@@ -125,11 +136,25 @@ export function calculate_new_dates(
 		throw new Error('Invalid start_date or duration_wd');
 	}
 
-	while (!start_date.isBusinessDay()) {
-		start_date = start_date.nextBusinessDay();
+	if (!fixed_start) {
+		while (!start_date.isBusinessDay()) {
+			start_date = start_date.nextBusinessDay();
+		}
 	}
 
-	const end_date = start_date.businessDaysAdd(duration_wd);
+	let end_date = snapshot.end_date as Dayjs
+	const candidate_end_date = start_date.businessDaysAdd(duration_wd);
+	if (
+		update_limit > 0 &&
+		update_date_limit &&
+		candidate_end_date > update_date_limit
+	) {
+		end_date = candidate_end_date;
+	}
+	if (update_limit === 0) {
+		end_date = candidate_end_date;
+	}
+
 	const duration_total = end_date.diff(start_date, 'days');
 
 	return { start_date, duration_wd, duration_total, end_date };
@@ -173,4 +198,15 @@ export function split_date_range(date_string: string): Array<Dayjs> | null {
 	}
 
 	return null;
+}
+
+// needed to have it separate for mock testing
+export function get_update_date_limit(update_limit: number): Dayjs | null {
+	const date_limit = dayjs().subtract(update_limit, 'days');
+	if (dayjs(date_limit).isValid()) {
+		return date_limit;
+	} else {
+		console.error('Could not calculate the update date limit');
+		return null;
+	}
 }

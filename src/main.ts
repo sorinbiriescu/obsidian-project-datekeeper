@@ -21,7 +21,10 @@ import {
 	DEFAULT_SETTINGS,
 	ProjectDatekeeperSettingsTab,
 } from './settings';
-import { PMAuditSidebarView, PM_DATES_UPDATE_AUDIT_VIEW } from './views/audit_view';
+import {
+	PMAuditSidebarView,
+	PM_DATES_UPDATE_AUDIT_VIEW,
+} from './views/audit_view';
 import ProjectPhaseFactory, { ProjectPhaseSnapshot } from './models/phase';
 
 import { start_to_start_dep, end_to_start_dep } from './types/shared';
@@ -1045,6 +1048,7 @@ export default class ProjectDatekeeper extends Plugin {
 				this.holiday_dates,
 				this.personal_calendar_dates,
 				this.working_days,
+				this.settings.update_limit
 			);
 
 			if (!new_dates) {
@@ -1183,6 +1187,7 @@ export default class ProjectDatekeeper extends Plugin {
 				this.holiday_dates,
 				this.personal_calendar_dates,
 				this.working_days,
+				this.settings.update_limit
 			);
 
 			if (!new_dates) {
@@ -1199,7 +1204,10 @@ export default class ProjectDatekeeper extends Plugin {
 				return;
 			}
 
-			this.snapshots.set(recalculated_snapshot.file_path, recalculated_snapshot)
+			this.snapshots.set(
+				recalculated_snapshot.file_path,
+				recalculated_snapshot,
+			);
 			await this.save_updated_frontmatter(
 				recalculated_snapshot.file_path,
 				recalculated_snapshot,
@@ -1229,10 +1237,7 @@ export default class ProjectDatekeeper extends Plugin {
 					// 	throw new Error('Invalid frontmatter structure');
 					// }
 
-					const frontmatter = fm as Record<
-						string,
-						unknown
-					>;
+					const frontmatter = fm as Record<string, unknown>;
 
 					if (
 						typeof updated_snapshot.start_date_strfmt === 'string'
