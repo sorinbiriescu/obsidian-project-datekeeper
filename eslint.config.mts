@@ -6,6 +6,7 @@ export default defineConfig(
 	globalIgnores([
 		'node_modules',
 		'dist',
+		'src/tests',
 		'esbuild.config.mjs',
 		'version-bump.mjs',
 		'versions.json',
@@ -22,7 +23,7 @@ export default defineConfig(
 			parserOptions: {
 				projectService: {
 					allowDefaultProject: [
-						'eslint.config.mts',
+						'eslint.config.*',
 						'manifest.json',
 						'src/main.test.js',
 						'__mocks__/obsidian.ts',

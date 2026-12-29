@@ -1,5 +1,6 @@
 import { ItemView, WorkspaceLeaf } from 'obsidian';
-import ProjectDatekeeper from '../src/main';
+import ProjectDatekeeper from '../main';
+import { audit_result } from '../types/main';
 
 export const PM_DATES_UPDATE_AUDIT_VIEW = 'pm-dates-audit-sidebar-view';
 
@@ -45,7 +46,7 @@ export class PMAuditSidebarView extends ItemView {
 		if (this.plugin.dates_audit_results.size > 0) {
 			container.createEl('h6', { text: 'Incorrect dates:' });
 			this.plugin.dates_audit_results.forEach(
-				(audit_result_list, file_path, map) => {
+				(audit_result_list: audit_result[], file_path: string, _map: Map<string, audit_result[]>) => {
 					const file =
 						this.plugin.app.metadataCache.getFirstLinkpathDest(
 							file_path,

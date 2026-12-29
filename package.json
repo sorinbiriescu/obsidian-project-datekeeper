@@ -19,7 +19,7 @@
 		"@types/node": "^22.15.17",
 		"dayjs-business-days2": "^1.4.0",
 		"esbuild": "0.25.5",
-		"eslint": "^9.39.4",
+		"eslint": "^9.39.5",
 		"eslint-plugin-obsidianmd": "^0.6.0",
 		"globals": "^17.6.0",
 		"jest": "^30.5.2",
@@ -30,6 +30,13 @@
 		"typescript": "^5.8.3",
 		"typescript-eslint": "^8.59.1"
 	},
+	"files": [
+    "/src/dates",
+    "/src/models",
+    "/src/types",
+    "/src/utils",
+    "/src/views"
+  ],
 	"dependencies": {
 		"@jest/globals": "^30.4.1",
 		"dayjs": "^1.11.23",

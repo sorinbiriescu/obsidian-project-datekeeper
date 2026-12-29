@@ -3,7 +3,7 @@
 		"inlineSourceMap": true,
 		"inlineSources": true,
 		"module": "ESNext",
-		"target": "ES2021",
+		"target": "es2022",
 		"strict": true,
 		"noImplicitReturns": true,
 		"noFallthroughCasesInSwitch": true,
@@ -13,7 +13,7 @@
 		"skipLibCheck": true,
 		"forceConsistentCasingInFileNames": true,
 		"allowSyntheticDefaultImports": true,
-		"lib": ["ES2021", "DOM", "esnext"],
+		"lib": ["es2022", "DOM", "esnext"],
 		"esModuleInterop": true
 	},
 	"include": ["src/**/*.ts", "src/tests/*.ts",  "__mocks__/obsidian.ts"]
