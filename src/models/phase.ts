@@ -83,7 +83,6 @@ export class ProjectPhaseSnapshot {
 export default class ProjectPhaseFactory {
 	private metadata_cache: MetadataCache;
 	private settings: ProjectDatekeeperSettings;
-	private validation_tag: string;
 
 	constructor(
 		metadata_cache: MetadataCache,
@@ -93,16 +92,6 @@ export default class ProjectPhaseFactory {
 		this.settings = DEFAULT_SETTINGS;
 		if (settings) {
 			this.settings = settings;
-		}
-		this.validation_tag = DEFAULT_SETTINGS.validation_tag;
-		if (
-			Object.prototype.hasOwnProperty.call(
-				this.settings,
-				'validation_tag',
-			) &&
-			this.settings.validation_tag
-		) {
-			this.validation_tag = this.settings.validation_tag;
 		}
 	}
 
@@ -119,6 +108,7 @@ export default class ProjectPhaseFactory {
 			) &&
 			file_cache.frontmatterLinks
 		)) {
+			console.error('Could not find frontmatter or frontmatterLinks for file: ', file_path)
 			return null;
 		}
 
@@ -143,7 +133,7 @@ export default class ProjectPhaseFactory {
 				!start_date_parsing_result.start_date_strfmt ||
 				!start_date_parsing_result.start_date
 			) {
-				issues_list.push('start_date');
+				issues_list.push(this.settings.start_date_property);
 			}
 
 			const fixed_start_date_flag_parsing_result: boolean =
@@ -159,19 +149,19 @@ export default class ProjectPhaseFactory {
 				!end_date_parsing_result.end_date_strfmt ||
 				!end_date_parsing_result.end_date
 			) {
-				issues_list.push('end_date');
+				issues_list.push(this.settings.end_date_property);
 			}
 
 			const duration_parsing_result: number | null =
 				this.extract_duration(frontmatter);
 			if (!duration_parsing_result) {
-				issues_list.push('duration_wd');
+				issues_list.push(this.settings.duration_wd_property);
 			}
 
 			const responsible_parsing_result =
 				this.extract_responsible(frontmatter);
 			if (!responsible_parsing_result) {
-				issues_list.push('responsible');
+				issues_list.push(this.settings.responsible_property);
 			}
 
 			const frontmatter_links = file_cache.frontmatterLinks;
@@ -185,7 +175,7 @@ export default class ProjectPhaseFactory {
 						this.metadata_cache,
 					);
 				if (!end_to_start_parsing_result) {
-					issues_list.push('end_to_start');
+					issues_list.push(this.settings.end_to_start_property);
 				} else {
 					end_to_start_parsing_result.forEach(
 						(entry: end_to_start_dep) =>
@@ -203,7 +193,7 @@ export default class ProjectPhaseFactory {
 						this.metadata_cache,
 					);
 				if (!start_to_start_parsing_result) {
-					issues_list.push('start_to_start');
+					issues_list.push(this.settings.start_to_start_property);
 				} else {
 					start_to_start_parsing_result.forEach((entry) =>
 						start_to_start_path_list.add(entry),
@@ -273,7 +263,7 @@ export default class ProjectPhaseFactory {
 				!start_date_parsing_result.start_date_strfmt ||
 				!start_date_parsing_result.start_date
 			) {
-				issues_list.push('start_date');
+				issues_list.push(this.settings.start_date_property);
 			}
 			const fixed_start_date_flag_parsing_result: boolean =
 				this.extract_fixed_start_date_flag(frontmatter);
@@ -288,25 +278,25 @@ export default class ProjectPhaseFactory {
 				!end_date_parsing_result.end_date_strfmt ||
 				!end_date_parsing_result.end_date
 			) {
-				issues_list.push('end_date');
+				issues_list.push(this.settings.end_date_property);
 			}
 
 			const duration_wd_parsing_result: number | null =
 				this.parse_static_duration_wd(new_dates);
 			if (!duration_wd_parsing_result) {
-				issues_list.push('duration_wd');
+				issues_list.push(this.settings.duration_wd_property);
 			}
 
 			const duration_total_parsing_result: number | null =
 				this.parse_static_duration_total(new_dates);
 			if (!duration_total_parsing_result) {
-				issues_list.push('duration_total');
+				issues_list.push(this.settings.duration_total_property);
 			}
 
 			const responsible_parsing_result =
 				this.extract_responsible(frontmatter);
 			if (!responsible_parsing_result) {
-				issues_list.push('responsible');
+				issues_list.push(this.settings.responsible_property);
 			}
 
 			const frontmatter_links = file_cache.frontmatterLinks;
@@ -319,7 +309,7 @@ export default class ProjectPhaseFactory {
 						this.metadata_cache,
 					);
 				if (!end_to_start_parsing_result) {
-					issues_list.push('end_to_start');
+					issues_list.push(this.settings.end_to_start_property);
 				} else {
 					end_to_start_parsing_result.forEach((entry) =>
 						end_to_start_path_list.add(entry),
@@ -336,7 +326,7 @@ export default class ProjectPhaseFactory {
 						this.metadata_cache,
 					);
 				if (!start_to_start_parsing_result) {
-					issues_list.push('start_to_start');
+					issues_list.push(this.settings.start_to_start_property);
 				} else {
 					start_to_start_parsing_result.forEach((entry) =>
 						start_to_start_path_list.add(entry),

@@ -240,6 +240,7 @@ export default class ProjectDatekeeper extends Plugin {
 	): Promise<boolean> {
 		if (this.working_days.length === 0) {
 			new Notice('All working days are disabled. Check settings', 10000);
+			console.error('All working days are disabled. Check settings');
 			return false;
 		}
 		if (!this.validate_file(file.path, cache)) {
@@ -874,35 +875,28 @@ export default class ProjectDatekeeper extends Plugin {
 		if (!updated_frontmatter.is_valid) {
 			return changed;
 		}
+
 		if (
 			updated_frontmatter &&
 			previous_frontmatter &&
 			Object.prototype.hasOwnProperty.call(
 				updated_frontmatter,
-				this.settings.start_date_property,
+				'start_date',
 			) &&
 			Object.prototype.hasOwnProperty.call(
 				previous_frontmatter,
-				this.settings.start_date_property,
+				'start_date',
 			) &&
-			updated_frontmatter[this.settings.start_date_property] &&
-			previous_frontmatter[this.settings.start_date_property] &&
-			updated_frontmatter[this.settings.start_date_property] instanceof
-				dayjs &&
-			previous_frontmatter[this.settings.start_date_property] instanceof
-				dayjs
+			updated_frontmatter.start_date &&
+			previous_frontmatter.start_date &&
+			updated_frontmatter.start_date instanceof dayjs &&
+			previous_frontmatter.start_date instanceof dayjs
 		) {
-			const result = (
-				updated_frontmatter[
-					this.settings.start_date_property
-				] as dayjs.Dayjs
-			).isSame(
-				previous_frontmatter[
-					this.settings.start_date_property
-				] as dayjs.Dayjs,
+			const result = updated_frontmatter.start_date.isSame(
+				previous_frontmatter.start_date,
 			);
 			if (!result) {
-				changed.push('start_date');
+				changed.push(this.settings.start_date_property);
 			}
 		}
 
@@ -911,30 +905,22 @@ export default class ProjectDatekeeper extends Plugin {
 			previous_frontmatter &&
 			Object.prototype.hasOwnProperty.call(
 				updated_frontmatter,
-				this.settings.end_date_property,
+				'end_date',
 			) &&
 			Object.prototype.hasOwnProperty.call(
 				previous_frontmatter,
-				this.settings.end_date_property,
+				'end_date',
 			) &&
-			updated_frontmatter[this.settings.end_date_property] &&
-			previous_frontmatter[this.settings.end_date_property] &&
-			updated_frontmatter[this.settings.end_date_property] instanceof
-				dayjs &&
-			previous_frontmatter[this.settings.end_date_property] instanceof
-				dayjs
+			updated_frontmatter.end_date &&
+			previous_frontmatter.end_date &&
+			updated_frontmatter.end_date instanceof dayjs &&
+			previous_frontmatter.end_date instanceof dayjs
 		) {
-			const result = (
-				updated_frontmatter[
-					this.settings.end_date_property
-				] as dayjs.Dayjs
-			).isSame(
-				previous_frontmatter[
-					this.settings.end_date_property
-				] as dayjs.Dayjs,
+			const result = updated_frontmatter.end_date.isSame(
+				previous_frontmatter.end_date,
 			);
 			if (!result) {
-				changed.push('end_date');
+				changed.push(this.settings.end_date_property);
 			}
 		}
 
@@ -943,81 +929,64 @@ export default class ProjectDatekeeper extends Plugin {
 			previous_frontmatter &&
 			Object.prototype.hasOwnProperty.call(
 				updated_frontmatter,
-				this.settings.duration_wd_property,
+				'duration_wd',
 			) &&
 			Object.prototype.hasOwnProperty.call(
 				previous_frontmatter,
-				this.settings.duration_wd_property,
+				'duration_wd',
 			)
 		) {
 			const result =
-				updated_frontmatter[this.settings.duration_wd_property] ===
-				previous_frontmatter[this.settings.duration_wd_property];
+				updated_frontmatter.duration_wd ===
+				previous_frontmatter.duration_wd;
 			if (!result) {
-				changed.push('duration_wd');
+				changed.push(this.settings.duration_wd_property);
 			}
 		}
 
 		if (
-			updated_frontmatter[this.settings.responsible_property] !==
-			previous_frontmatter[this.settings.responsible_property]
+			updated_frontmatter.responsible !== previous_frontmatter.responsible
 		) {
-			changed.push('responsible');
+			changed.push(this.settings.responsible_property);
 		}
 
 		if (
 			updated_frontmatter &&
 			previous_frontmatter &&
-			updated_frontmatter[this.settings.end_to_start_property] &&
-			previous_frontmatter[this.settings.end_to_start_property]
+			updated_frontmatter.end_to_start &&
+			previous_frontmatter.end_to_start
 		) {
 			const result =
 				deep_set_equality_check(
-					updated_frontmatter[
-						this.settings.end_to_start_property
-					] as Set<end_to_start_dep>,
-					previous_frontmatter[
-						this.settings.end_to_start_property
-					] as Set<end_to_start_dep>,
+					updated_frontmatter.end_to_start,
+					previous_frontmatter.end_to_start,
 				) ||
 				deep_set_equality_check(
-					previous_frontmatter[
-						this.settings.end_to_start_property
-					] as Set<end_to_start_dep>,
-					updated_frontmatter[
-						this.settings.end_to_start_property
-					] as Set<end_to_start_dep>,
+					previous_frontmatter.end_to_start,
+					updated_frontmatter.end_to_start,
 				);
 			if (!result) {
-				changed.push('end_to_start');
+				changed.push(this.settings.end_to_start_property);
 			}
 		}
 
 		if (
 			updated_frontmatter &&
 			previous_frontmatter &&
-			updated_frontmatter[this.settings.start_to_start_property] &&
-			previous_frontmatter[this.settings.start_to_start_property]
+			updated_frontmatter.start_to_start &&
+			previous_frontmatter.start_to_start
 		) {
 			const result =
 				deep_set_equality_check(
-					updated_frontmatter[
-						this.settings.start_to_start_property
-					] as Set<end_to_start_dep>,
-					previous_frontmatter[
-						this.settings.start_to_start_property
-					] as Set<end_to_start_dep>,
+					updated_frontmatter.start_to_start,
+					previous_frontmatter.start_to_start,
 				) ||
 				deep_set_equality_check(
-					previous_frontmatter[
-						this.settings.start_to_start_property
-					] as Set<end_to_start_dep>,
-					updated_frontmatter[
-						this.settings.start_to_start_property
-					] as Set<end_to_start_dep>,
+					previous_frontmatter.start_to_start,
+					updated_frontmatter.start_to_start,
 				);
 			if (!result) {
-				changed.push('start_to_start');
+				changed.push(this.settings.start_to_start_property);
 			}
 		}
 
@@ -1027,6 +996,7 @@ export default class ProjectDatekeeper extends Plugin {
 	private run_audit() {
 		if (this.working_days.length === 0) {
 			new Notice('All working days are disabled. Check settings', 10000);
+			console.error('All working days are disabled. Check settings');
 			return;
 		}
 		this.snapshots.forEach((current_saved_snapshot) => {
@@ -1048,7 +1018,7 @@ export default class ProjectDatekeeper extends Plugin {
 				this.holiday_dates,
 				this.personal_calendar_dates,
 				this.working_days,
-				this.settings.update_limit
+				this.settings,
 			);
 
 			if (!new_dates) {
@@ -1187,7 +1157,7 @@ export default class ProjectDatekeeper extends Plugin {
 				this.holiday_dates,
 				this.personal_calendar_dates,
 				this.working_days,
-				this.settings.update_limit
+				this.settings,
 			);
 
 			if (!new_dates) {
