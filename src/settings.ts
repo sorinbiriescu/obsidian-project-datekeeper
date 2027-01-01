@@ -13,6 +13,7 @@ export interface ProjectDatekeeperSettings {
 	validation_tag: string;
 	update_limit: number;
 	responsible_property: string;
+	is_milestone_property: string;
 	calendar_folder: string;
 	calendar_file: string | null;
 	calendar_file_date_col_name: string;
@@ -40,6 +41,7 @@ export const DEFAULT_SETTINGS: ProjectDatekeeperSettings = {
 	validation_tag: 'project_phase',
 	update_limit: 0,
 	responsible_property: 'responsible',
+	is_milestone_property: 'is_milestone',
 	calendar_folder: 'CALENDARS',
 	calendar_file: null,
 	calendar_file_date_col_name: 'DATE',
@@ -144,6 +146,14 @@ export class ProjectDatekeeperSettingsTab extends PluginSettingTab {
 				placeholder: DEFAULT_SETTINGS.responsible_property,
 			},
 		};
+		const is_milestone_property: SettingDefinitionItem = {
+			name: 'Milestone indicator',
+			control: {
+				type: 'text',
+				key: 'is_milestone_property',
+				placeholder: DEFAULT_SETTINGS.is_milestone_property,
+			},
+		};
 		const update_limit_setting: SettingDefinitionItem = {
 			name: 'Update limit (days)',
 			control: {
@@ -199,7 +209,8 @@ export class ProjectDatekeeperSettingsTab extends PluginSettingTab {
 			control: {
 				type: 'text',
 				key: 'calendar_file_description_col_name',
-				placeholder: DEFAULT_SETTINGS.calendar_file_description_col_name,
+				placeholder:
+					DEFAULT_SETTINGS.calendar_file_description_col_name,
 			},
 		};
 		const is_monday_working_day_toggle: SettingDefinitionItem = {
@@ -262,6 +273,7 @@ export class ProjectDatekeeperSettingsTab extends PluginSettingTab {
 			end_to_start_setting,
 			start_to_start_setting,
 			responsible_setting,
+			is_milestone_property,
 			update_limit_setting,
 			calendar_setting,
 			calendar_file_setting,

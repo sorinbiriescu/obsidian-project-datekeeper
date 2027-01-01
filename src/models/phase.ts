@@ -8,14 +8,14 @@ import {
 
 import dayjs, { Dayjs } from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
-import utc from 'dayjs/plugin/utc'
-import timezone from 'dayjs/plugin/timezone'
+import utc from 'dayjs/plugin/utc';
+import timezone from 'dayjs/plugin/timezone';
 
 dayjs.extend(customParseFormat);
-dayjs.extend(utc)
+dayjs.extend(utc);
 dayjs.extend(timezone);
 
-dayjs.tz.setDefault("UTC")
+dayjs.tz.setDefault('UTC');
 
 import { start_date_frontmatter, end_date_frontmatter } from '../types/phase';
 import { updated_frontmatter } from '../types/main';
@@ -49,6 +49,7 @@ export class ProjectPhaseSnapshot {
 	end_to_start: Set<end_to_start_dep> | null;
 	start_to_start: Set<start_to_start_dep> | null;
 	responsible: string | null;
+	is_milestone: boolean;
 
 	constructor(
 		file_path: string,
@@ -66,6 +67,7 @@ export class ProjectPhaseSnapshot {
 		end_to_start: Set<end_to_start_dep> | null,
 		start_to_start: Set<start_to_start_dep> | null,
 		responsible: string | null,
+		is_milestone: boolean,
 	) {
 		this.file_path = file_path;
 
@@ -84,6 +86,7 @@ export class ProjectPhaseSnapshot {
 		this.end_to_start = end_to_start;
 		this.start_to_start = start_to_start;
 		this.responsible = responsible;
+		this.is_milestone = is_milestone;
 	}
 }
 
@@ -115,7 +118,10 @@ export default class ProjectPhaseFactory {
 			) &&
 			file_cache.frontmatterLinks
 		)) {
-			console.error('Could not find frontmatter or frontmatterLinks for file: ', file_path)
+			console.error(
+				'Could not find frontmatter or frontmatterLinks for file: ',
+				file_path,
+			);
 			return null;
 		}
 
@@ -146,6 +152,9 @@ export default class ProjectPhaseFactory {
 			const fixed_start_date_flag_parsing_result: boolean =
 				this.extract_fixed_start_date_flag(frontmatter);
 
+			const is_milestone_parsing_result: boolean =
+				this.extract_is_milestone_flag(frontmatter);
+
 			const start_date_lag_result: number | null =
 				this.extract_start_date_lag(frontmatter);
 
@@ -159,16 +168,31 @@ export default class ProjectPhaseFactory {
 				issues_list.push(this.settings.end_date_property);
 			}
 
-			const duration_parsing_result: number | null =
-				this.extract_duration(frontmatter);
-			if (!duration_parsing_result) {
+			let duration_wd_parsing_result: number | null = null;
+			if (is_milestone_parsing_result) {
+				duration_wd_parsing_result = 1;
+			} else {
+				duration_wd_parsing_result = this.extract_duration(frontmatter);
+			}
+			if (!duration_wd_parsing_result) {
 				issues_list.push(this.settings.duration_wd_property);
 			}
 
-			const responsible_parsing_result =
-				this.extract_responsible(frontmatter);
-			if (!responsible_parsing_result) {
-				issues_list.push(this.settings.responsible_property);
+			let duration_total_parsing_result: number | null = null;
+			if (is_milestone_parsing_result) {
+				duration_total_parsing_result = 1;
+			} else {
+				duration_total_parsing_result =
+					this.extract_duration(frontmatter);
+			}
+			if (!duration_total_parsing_result) {
+				issues_list.push(this.settings.duration_total_property);
+			}
+
+			let responsible_parsing_result = null;
+			if (!is_milestone_parsing_result) {
+				responsible_parsing_result =
+					this.extract_responsible(frontmatter);
 			}
 
 			const frontmatter_links = file_cache.frontmatterLinks;
@@ -219,11 +243,12 @@ export default class ProjectPhaseFactory {
 				start_date_lag_result,
 				end_date_parsing_result?.end_date ?? null,
 				end_date_parsing_result?.end_date_strfmt ?? null,
-				duration_parsing_result,
-				null,
+				duration_wd_parsing_result,
+				duration_total_parsing_result,
 				end_to_start_path_list as Set<end_to_start_dep>,
 				start_to_start_path_list as Set<start_to_start_dep>,
 				responsible_parsing_result,
+				is_milestone_parsing_result,
 			);
 			const validated_project_phase = this.validate_object(
 				project_phase_snapshot,
@@ -275,6 +300,9 @@ export default class ProjectPhaseFactory {
 			const fixed_start_date_flag_parsing_result: boolean =
 				this.extract_fixed_start_date_flag(frontmatter);
 
+			const is_milestone_parsing_result: boolean =
+				this.extract_is_milestone_flag(frontmatter);
+
 			const start_date_lag_result: number | null =
 				this.extract_start_date_lag(frontmatter);
 
@@ -288,22 +316,32 @@ export default class ProjectPhaseFactory {
 				issues_list.push(this.settings.end_date_property);
 			}
 
-			const duration_wd_parsing_result: number | null =
-				this.parse_static_duration_wd(new_dates);
+			let duration_wd_parsing_result: number | null = null;
+			if (is_milestone_parsing_result) {
+				duration_wd_parsing_result = 1;
+			} else {
+				duration_wd_parsing_result =
+					this.parse_static_duration_wd(new_dates);
+			}
 			if (!duration_wd_parsing_result) {
 				issues_list.push(this.settings.duration_wd_property);
 			}
 
-			const duration_total_parsing_result: number | null =
-				this.parse_static_duration_total(new_dates);
+			let duration_total_parsing_result: number | null = null;
+			if (is_milestone_parsing_result) {
+				duration_total_parsing_result = 1;
+			} else {
+				duration_total_parsing_result =
+					this.parse_static_duration_total(new_dates);
+			}
 			if (!duration_total_parsing_result) {
 				issues_list.push(this.settings.duration_total_property);
 			}
 
-			const responsible_parsing_result =
-				this.extract_responsible(frontmatter);
-			if (!responsible_parsing_result) {
-				issues_list.push(this.settings.responsible_property);
+			let responsible_parsing_result = null;
+			if (!is_milestone_parsing_result) {
+				responsible_parsing_result =
+					this.extract_responsible(frontmatter);
 			}
 
 			const frontmatter_links = file_cache.frontmatterLinks;
@@ -357,6 +395,7 @@ export default class ProjectPhaseFactory {
 				end_to_start_path_list as Set<end_to_start_dep>,
 				start_to_start_path_list as Set<start_to_start_dep>,
 				responsible_parsing_result,
+				is_milestone_parsing_result,
 			);
 			const validated_project_phase = this.validate_object(
 				project_phase_snapshot,
@@ -423,7 +462,10 @@ export default class ProjectPhaseFactory {
 			return null;
 		} else {
 			const start_date_strfmt = extracted_start_date;
-			const start_date = dayjs.utc(`${extracted_start_date} 00:00`, 'YYYY-MM-DD HH:mm');
+			const start_date = dayjs.utc(
+				`${extracted_start_date} 00:00`,
+				'YYYY-MM-DD HH:mm',
+			);
 			return { start_date_strfmt, start_date };
 		}
 	}
@@ -445,6 +487,22 @@ export default class ProjectPhaseFactory {
 				this.settings.is_fixed_start_date_property
 			] as boolean) || false;
 		return extracted_fixed_start_date_flag;
+	}
+
+	private extract_is_milestone_flag(frontmatter: FrontMatterCache): boolean {
+		if (
+			!Object.prototype.hasOwnProperty.call(
+				frontmatter,
+				this.settings.is_milestone_property,
+			)
+		) {
+			return false;
+		}
+
+		const extracted_is_milestone_flag: boolean =
+			(frontmatter[this.settings.is_milestone_property] as boolean) ||
+			false;
+		return extracted_is_milestone_flag;
 	}
 
 	private parse_static_start_date(
@@ -511,7 +569,10 @@ export default class ProjectPhaseFactory {
 			return null;
 		} else {
 			const end_date_strfmt = extracted_end_date;
-			const end_date = dayjs.utc(`${extracted_end_date} 00:00`, 'YYYY-MM-DD HH:mm');
+			const end_date = dayjs.utc(
+				`${extracted_end_date} 00:00`,
+				'YYYY-MM-DD HH:mm',
+			);
 			return { end_date_strfmt, end_date };
 		}
 	}
