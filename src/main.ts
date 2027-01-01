@@ -943,6 +943,32 @@ export default class ProjectDatekeeper extends Plugin {
 		if (
 			updated_frontmatter &&
 			previous_frontmatter &&
+			Object.prototype.hasOwnProperty.call(
+				updated_frontmatter,
+				'is_milestone',
+			) &&
+			Object.prototype.hasOwnProperty.call(
+				previous_frontmatter,
+				'is_milestone',
+			)
+		) {
+			const result =
+				updated_frontmatter.is_milestone ===
+				previous_frontmatter.is_milestone;
+			if (!result) {
+				changed.push(this.settings.is_milestone_property);
+			}
+		}
+
+		if (
+			updated_frontmatter.responsible !== previous_frontmatter.responsible
+		) {
+			changed.push(this.settings.responsible_property);
+		}
+
+		if (
+			updated_frontmatter &&
+			previous_frontmatter &&
 			updated_frontmatter.end_to_start &&
 			previous_frontmatter.end_to_start
 		) {
@@ -1216,6 +1242,11 @@ export default class ProjectDatekeeper extends Plugin {
 					if (typeof updated_snapshot.duration_total === 'number') {
 						frontmatter[this.settings.duration_total_property] =
 							updated_snapshot.duration_total;
+					}
+
+					if (updated_snapshot.responsible === null) {
+						frontmatter[this.settings.responsible_property] =
+							updated_snapshot.responsible;
 					}
 					return true;
 				},
