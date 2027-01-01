@@ -1,9 +1,20 @@
 import dayjs, { Dayjs } from 'dayjs';
 
-import { ProjectPhaseSnapshot } from '../models/phase';
-import { updated_frontmatter } from '../types/main';
+import utc from 'dayjs/plugin/utc';
+import timezone from 'dayjs/plugin/timezone';
+import customParseFormat from 'dayjs/plugin/customParseFormat';
 
-import { ProjectDatekeeperSettings } from '../settings';
+dayjs.extend(customParseFormat);
+dayjs.extend(utc);
+dayjs.extend(timezone);
+
+dayjs.tz.setDefault('UTC');
+
+import { ProjectPhaseSnapshot } from '../models/phase';
+import {
+	updated_frontmatter,
+	nonworking_dates_parsed_entry,
+} from '../types/main';
 /**
  * Calculates new start and end dates based on frontmatter and upstream dependencies.
  *
@@ -27,10 +38,10 @@ export function calculate_new_dates(
 	snapshot: ProjectPhaseSnapshot,
 	upstream_dep_start_dates: Set<Dayjs> | null,
 	upstream_dep_end_dates: Set<Dayjs> | null,
-	holiday_dates: Set<Dayjs>,
-	personal_calendar_dates: Map<string, Set<Dayjs>>,
+	nonworkin_dates: nonworking_dates_parsed_entry[],
+	personal_calendar_dates: Map<string, nonworking_dates_parsed_entry[]>,
 	working_days: number[],
-	settings: ProjectDatekeeperSettings,
+	update_limit: number,
 ): updated_frontmatter | null {
 	if (
 		!snapshot ||
@@ -58,9 +69,11 @@ export function calculate_new_dates(
 				.toUpperCase() || null;
 	}
 
-	const nonworking_days = new Set<string>();
-	for (const d of holiday_dates) {
-		nonworking_days.add(d.format('YYYY-MM-DD'));
+	const nonworking_days_set = new Set<string>();
+	for (const d of nonworkin_dates) {
+		if (d?.date) {
+			nonworking_days_set.add(d.date.format('YYYY-MM-DD'));
+		}
 	}
 
 	const responsible_nonworking_days = responsible_key
@@ -68,14 +81,14 @@ export function calculate_new_dates(
 		: undefined;
 	if (responsible_nonworking_days) {
 		for (const d of responsible_nonworking_days)
-			nonworking_days.add(d.format('YYYY-MM-DD'));
+			nonworking_days_set.add(d.date.format('YYYY-MM-DD'));
 	}
 
-	dayjs.setHolidays(Array.from(nonworking_days));
+	dayjs.setHolidays(Array.from(nonworking_days_set));
 
 	const duration_wd = Number(snapshot.duration_wd);
 	const start_date_lag = Number(snapshot.start_date_lag);
-	const update_date_limit = get_update_date_limit(settings.update_limit);
+	const update_date_limit = get_update_date_limit(update_limit);
 	let start_date: Dayjs | null = snapshot.start_date;
 
 	if (!start_date) {
@@ -91,13 +104,13 @@ export function calculate_new_dates(
 
 			if (max_dep_end_date && dayjs(max_dep_end_date).isValid()) {
 				if (
-					settings.update_limit > 0 &&
+					update_limit > 0 &&
 					update_date_limit &&
 					max_dep_end_date > update_date_limit
 				) {
 					start_date = max_dep_end_date;
 				}
-				if (settings.update_limit === 0) {
+				if (update_limit === 0) {
 					start_date = max_dep_end_date;
 				}
 			}
@@ -111,13 +124,13 @@ export function calculate_new_dates(
 			if (min_dep_start_date && dayjs(min_dep_start_date).isValid()) {
 				if (start_date < min_dep_start_date) {
 					if (
-						settings.update_limit > 0 &&
+						update_limit > 0 &&
 						update_date_limit &&
 						min_dep_start_date > update_date_limit
 					) {
 						start_date = min_dep_start_date;
 					}
-					if (settings.update_limit === 0) {
+					if (update_limit === 0) {
 						start_date = min_dep_start_date;
 					}
 				}
@@ -146,13 +159,13 @@ export function calculate_new_dates(
 	let end_date = snapshot.end_date as Dayjs;
 	const candidate_end_date = start_date.businessDaysAdd(duration_wd);
 	if (
-		settings.update_limit > 0 &&
+		update_limit > 0 &&
 		update_date_limit &&
 		candidate_end_date > update_date_limit
 	) {
 		end_date = candidate_end_date;
 	}
-	if (settings.update_limit === 0) {
+	if (update_limit === 0) {
 		end_date = candidate_end_date;
 	}
 
@@ -164,26 +177,38 @@ export function calculate_new_dates(
  * Splits a date string into an array of Dayjs objects.
  *
  * Handles two formats:
- * - Single date: "YYYY-MM-DD" → [Dayjs]
- * - Date range: "YYYY-MM-DD to YYYY-MM-DD" → [Dayjs, Dayjs, ..., Dayjs]
+ * - Single date: "YYYY-MM-DD" gives [Dayjs]
+ * - Date range: "YYYY-MM-DD -> YYYY-MM-DD" gives [Dayjs, Dayjs, ..., Dayjs]
  *
  * Returns null for invalid formats or dates.
  */
-export function split_date_range(date_string: string): Array<Dayjs> | null {
+export function split_date_range(
+	date_string: string,
+	calendar_file_date_format: string,
+): Array<Dayjs> | null {
 	const parts: Array<string> = date_string
-		.split(/\s+to\s+/)
+		.split(/\s*[-→]+\s*/)
 		.map((d) => d.trim());
 
 	if (parts.length === 1) {
-		const cal_date: Dayjs = dayjs(parts[0], 'YYYY-MM-DD', true);
+		const cal_date = dayjs.utc(
+			`${parts[0]} 00:00`,
+			`${calendar_file_date_format} HH:mm`,
+		);
 		if (cal_date.isValid()) {
 			return [cal_date];
 		}
 	}
 
 	if (parts.length === 2) {
-		const cal_date_range_start: Dayjs = dayjs(parts[0], 'YYYY-MM-DD', true);
-		const cal_date_range_end: Dayjs = dayjs(parts[1], 'YYYY-MM-DD', true);
+		const cal_date_range_start: Dayjs = dayjs.utc(
+			`${parts[0]} 00:00`,
+			`${calendar_file_date_format} HH:mm`,
+		);
+		const cal_date_range_end: Dayjs = dayjs.utc(
+			`${parts[1]} 00:00`,
+			`${calendar_file_date_format} HH:mm`,
+		);
 		if (cal_date_range_start.isValid() && cal_date_range_end.isValid()) {
 			const dates_range = [];
 			let date_pos = cal_date_range_start;

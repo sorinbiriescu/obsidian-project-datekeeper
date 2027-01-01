@@ -1,16 +1,21 @@
 import dayjs, { Dayjs } from 'dayjs';
 import minMax from 'dayjs/plugin/minMax';
 import dayjsBusinessDays from 'dayjs-business-days2';
+import utc from 'dayjs/plugin/utc';
+import timezone from 'dayjs/plugin/timezone';
 
 dayjs.extend(minMax);
 dayjs.extend(dayjsBusinessDays);
 dayjs.setHolidayFormat(`YYYY-MM-DD`);
+dayjs.extend(utc);
+dayjs.extend(timezone);
+
+dayjs.tz.setDefault('UTC');
 
 import {
 	Notice,
 	Plugin,
 	TFile,
-	TFolder,
 	WorkspaceLeaf,
 	CachedMetadata,
 	FrontMatterCache,
@@ -28,12 +33,14 @@ import {
 import ProjectPhaseFactory, { ProjectPhaseSnapshot } from './models/phase';
 
 import { start_to_start_dep, end_to_start_dep } from './types/shared';
-import { audit_result, updated_frontmatter } from './types/main';
-import { AsyncQueue } from './models/async_queue';
 import {
-	parse_cal_string_to_cal_json,
-	deep_set_equality_check,
-} from './utils/utils';
+	audit_result,
+	updated_frontmatter,
+	nonworking_dates_parsed_entry,
+	nonworking_dates_csv_entry,
+} from './types/main';
+import { AsyncQueue } from './models/async_queue';
+import { deep_set_equality_check } from './utils/utils';
 
 import { calculate_new_dates, split_date_range } from './dates/date_ops';
 declare module 'obsidian' {
@@ -45,9 +52,9 @@ declare module 'obsidian' {
 export default class ProjectDatekeeper extends Plugin {
 	settings: ProjectDatekeeperSettings = DEFAULT_SETTINGS;
 	private required_properties: string[] = [];
-	private calendar_folder_path: string = 'CALENDARS';
-	holiday_dates: Set<Dayjs> = new Set();
-	personal_calendar_dates: Map<string, Set<Dayjs>> = new Map();
+	global_nonworking_dates: nonworking_dates_parsed_entry[] = [];
+	personal_nonworking_dates: Map<string, nonworking_dates_parsed_entry[]> =
+		new Map();
 	working_days: number[] = [0, 1, 2, 3, 4, 5, 6]; // Sunday = 0
 	tag_filter = 'no_validation_tag_found';
 
@@ -97,7 +104,8 @@ export default class ProjectDatekeeper extends Plugin {
 
 			this.run_dag_test();
 
-			await this.load_calendar();
+			//await this.load_calendar();
+			await this.load_calendar_file();
 			this.run_audit();
 			this.refresh_sidebar();
 		});
@@ -335,14 +343,14 @@ export default class ProjectDatekeeper extends Plugin {
 	}
 
 	private analyze_changes(
-		updatedSnapshot: ProjectPhaseSnapshot,
-		previousSnapshot: ProjectPhaseSnapshot | null,
+		updated_snapshot: ProjectPhaseSnapshot,
+		previous_snapshot: ProjectPhaseSnapshot | null,
 	): string[] {
 		const changes: string[] = [];
-		if (previousSnapshot) {
+		if (previous_snapshot) {
 			const change_analysis = this.check_frontmatter_differences(
-				updatedSnapshot,
-				previousSnapshot,
+				updated_snapshot,
+				previous_snapshot,
 			);
 			change_analysis.map((value) => changes.push(value));
 		} else {
@@ -352,7 +360,6 @@ export default class ProjectDatekeeper extends Plugin {
 	}
 
 	private update_dependency_graphs(): void {
-		this.snapshots.clear();
 		this.generate_snapshots();
 
 		this.build_start_to_start_dependency_graph();
@@ -409,112 +416,94 @@ export default class ProjectDatekeeper extends Plugin {
 		return;
 	}
 
-	private async load_calendar() {
-		const calendar_folder: TFolder | null = this.app.vault.getFolderByPath(
-			this.calendar_folder_path,
-		);
-		if (!calendar_folder?.children) {
+	private async load_calendar_file(): Promise<void> {
+		if (!this.settings.calendar_file) {
 			return;
 		}
-
-		await Promise.all(
-			calendar_folder.children.map(async (cal) => {
-				if (cal instanceof TFile) {
-					const content: string =
-						await this.app.vault.cachedRead(cal);
-					this.parse_calendar(cal.name, content);
-				} else {
-					console.error(
-						'Received calendar is not a file: ',
-						cal.name,
-					);
-				}
-			}),
+		const calendar_file = this.app.vault.getFileByPath(
+			this.settings.calendar_file,
 		);
+
+		if (calendar_file?.extension === 'csv') {
+			const content: string =
+				await this.app.vault.cachedRead(calendar_file);
+			const csv_data = this.parse_csv(content);
+			const date_col_name: string =
+				this.settings.calendar_file_date_col_name.toLowerCase();
+			const dates_list: nonworking_dates_parsed_entry[] = [];
+			csv_data?.forEach((entry) => {
+				const date_string: string | null =
+					entry[date_col_name as keyof nonworking_dates_csv_entry];
+				if (!date_string) {
+					console.error(
+						'Could not find the date in the calendar file for: ',
+						entry,
+					);
+					return;
+				}
+				const parsed_dates = split_date_range(
+					date_string,
+					this.settings.calendar_file_date_format,
+				);
+
+				parsed_dates?.forEach((parsed_date) => {
+					dates_list.push({
+						date: parsed_date,
+						person: entry.person ? String(entry.person) : null,
+						description: entry.description
+							? String(entry.description)
+							: null,
+					});
+				});
+			});
+
+			dates_list?.forEach((entry) => {
+				if (entry.person && typeof entry.person === 'string') {
+					const personKey = String(entry.person).toUpperCase();
+					if (!this.personal_nonworking_dates.has(personKey)) {
+						this.personal_nonworking_dates.set(personKey, []);
+					}
+					this.personal_nonworking_dates.get(personKey)?.push(entry);
+				} else {
+					this.global_nonworking_dates.push(entry);
+				}
+			});
+		}
+		return;
 	}
 
-	/**
-	 * Parses calendar data from a JSON file and stores holiday/public dates or personal absence dates.
-	 *
-	 * For 'PUBLIC HOLIDAYS' or 'COMPANY HOLIDAYS' calendars:
-	 * - Extracts date ranges from calendar entries
-	 * - Adds all dates to the global `holiday_dates` Set
-	 *
-	 * For other calendars:
-	 * - Extracts date ranges from calendar entries
-	 * - Stores dates in `personal_calendar_dates` Map with calendar name as key
-	 *
-	 * @param cal_file_name - Name of the calendar file (e.g., 'public_holidays.json')
-	 * @param cal_content - Raw content of the calendar file as string
-	 *
-	 * @throws Logs error if calendar content fails to parse to valid JSON
-	 * @throws Logs error if date range splitting fails for any entry
-	 */
-	private parse_calendar(cal_file_name: string, cal_content: string): void {
-		const cal_name: string = cal_file_name
-			.replace('.json', '')
-			.toUpperCase();
+	private parse_csv(csv_text: string): nonworking_dates_csv_entry[] | null {
+		const separator = ';';
+		const lines: string[] = csv_text.trim().split('\n');
+		if (lines && lines.length > 0 && lines[0]) {
+			const headers_raw: string[] = lines[0].split(separator);
+			const headers = headers_raw.map((header) => header.toLowerCase().trim());
+			const data = lines.slice(1);
 
-		if (cal_name === 'PUBLIC HOLIDAYS' || cal_name === 'COMPANY HOLIDAYS') {
-			const cal_json: JSON | null =
-				parse_cal_string_to_cal_json(cal_content);
-			if (!cal_json) {
-				console.error(
-					'Error while parsing calendar content to JSON for calendar: ',
-					cal_file_name,
-				);
-				return;
-			}
+			const result = data.map((line) => {
+				const data_entry = {} as nonworking_dates_csv_entry;
+				const values = line.split(separator);
+				headers.map((column, index) => {
+					if (values[index] !== undefined) {
+						data_entry[column as keyof nonworking_dates_csv_entry] =
+							values[index].trim();
+						return;
+					} else {
+						console.error(
+							'Error parsing csv file, fields seem to be misaligned',
+						);
+						return;
+					}
+				});
+				return data_entry;
+			});
 
-			for (const [_key, value] of Object.entries(cal_json)) {
-				if (typeof value !== 'string') {
-					continue;
-				}
-				const dates_list = split_date_range(value);
-				if (!dates_list || !Array.isArray(dates_list)) {
-					console.error(
-						"Something's wrong with the calendar: ",
-						cal_name,
-					);
-					continue;
-				}
-
-				for (const date_entry of dates_list) {
-					this.holiday_dates.add(date_entry);
-				}
-			}
+			return result;
 		} else {
-			const cal_json: JSON | null =
-				parse_cal_string_to_cal_json(cal_content);
-			if (!cal_json || !Array.isArray(cal_json)) {
-				console.error(
-					'Error while parsing calendar content to JSON for calendar: ',
-					cal_file_name,
-				);
-				return;
-			}
-			const personal_absence_dates: Set<Dayjs> = new Set();
-
-			for (const date_entry of cal_json) {
-				if (typeof date_entry !== 'string') {
-					continue;
-				}
-				const dates_list = split_date_range(date_entry);
-				if (!dates_list) {
-					console.error(
-						"Something's wrong with the calendar: ",
-						cal_name,
-					);
-					continue;
-				}
-				for (const date_entry of dates_list) {
-					personal_absence_dates.add(date_entry);
-				}
-			}
-			this.personal_calendar_dates.set(
-				cal_name.toUpperCase(),
-				personal_absence_dates,
+			console.error(
+				'File with non-working days and absences seems empty',
 			);
+			return null;
 		}
 	}
 
@@ -531,6 +520,7 @@ export default class ProjectDatekeeper extends Plugin {
 	 * Skips files without frontmatter or invalid according to validate_file().
 	 */
 	private generate_snapshots() {
+		this.snapshots.clear();
 		const cached_file_paths: string[] =
 			this.app.metadataCache.getCachedFiles();
 		for (const file_path of cached_file_paths) {
@@ -1015,10 +1005,10 @@ export default class ProjectDatekeeper extends Plugin {
 				current_saved_snapshot,
 				dependencies_start_dates,
 				dependencies_end_dates,
-				this.holiday_dates,
-				this.personal_calendar_dates,
+				this.global_nonworking_dates,
+				this.personal_nonworking_dates,
 				this.working_days,
-				this.settings,
+				this.settings.update_limit,
 			);
 
 			if (!new_dates) {
@@ -1154,10 +1144,10 @@ export default class ProjectDatekeeper extends Plugin {
 				current_snapshot,
 				dependencies_start_dates,
 				dependencies_end_dates,
-				this.holiday_dates,
-				this.personal_calendar_dates,
+				this.global_nonworking_dates,
+				this.personal_nonworking_dates,
 				this.working_days,
-				this.settings,
+				this.settings.update_limit,
 			);
 
 			if (!new_dates) {
@@ -1215,9 +1205,7 @@ export default class ProjectDatekeeper extends Plugin {
 						frontmatter[this.settings.start_date_property] =
 							updated_snapshot.start_date_strfmt;
 					}
-					if (
-						typeof updated_snapshot.start_date_strfmt === 'string'
-					) {
+					if (typeof updated_snapshot.end_date_strfmt === 'string') {
 						frontmatter[this.settings.end_date_property] =
 							updated_snapshot.end_date_strfmt;
 					}
@@ -1245,6 +1233,10 @@ export default class ProjectDatekeeper extends Plugin {
 		const dependencies_end_dates: Set<Dayjs> = new Set();
 		const end_to_start_deps = snapshot.end_to_start;
 		if (!end_to_start_deps) {
+			console.error(
+				'Could not fetch end_to_start dependencies for: ',
+				snapshot.file_path,
+			);
 			return null;
 		}
 		end_to_start_deps.forEach((dependency: end_to_start_dep) => {
@@ -1259,6 +1251,10 @@ export default class ProjectDatekeeper extends Plugin {
 				) ||
 				!dependency.has_valid_tag
 			) {
+				console.error(
+					'Dependency is not valid (bad path or no validation tag): ',
+					dependency,
+				);
 				return null;
 			}
 
@@ -1272,11 +1268,19 @@ export default class ProjectDatekeeper extends Plugin {
 					'end_date',
 				)
 			) {
+				console.error(
+					'Dependency has no end_date frontmatter entry: ',
+					dependency.dependency_path,
+				);
 				return null;
 			}
 
 			const dependency_end_date = dependency_snapshot.end_date;
 			if (!dependency_end_date || !dayjs(dependency_end_date).isValid()) {
+				console.error(
+					'Dependency end date is invalid: ',
+					dependency.dependency_path,
+				);
 				return null;
 			}
 			dependencies_end_dates.add(dependency_end_date);

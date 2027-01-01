@@ -8,7 +8,14 @@ import {
 
 import dayjs, { Dayjs } from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
+import utc from 'dayjs/plugin/utc'
+import timezone from 'dayjs/plugin/timezone'
+
 dayjs.extend(customParseFormat);
+dayjs.extend(utc)
+dayjs.extend(timezone);
+
+dayjs.tz.setDefault("UTC")
 
 import { start_date_frontmatter, end_date_frontmatter } from '../types/phase';
 import { updated_frontmatter } from '../types/main';
@@ -416,7 +423,7 @@ export default class ProjectPhaseFactory {
 			return null;
 		} else {
 			const start_date_strfmt = extracted_start_date;
-			const start_date = dayjs(extracted_start_date, 'YYYY-MM-DD');
+			const start_date = dayjs.utc(`${extracted_start_date} 00:00`, 'YYYY-MM-DD HH:mm');
 			return { start_date_strfmt, start_date };
 		}
 	}
@@ -504,7 +511,7 @@ export default class ProjectPhaseFactory {
 			return null;
 		} else {
 			const end_date_strfmt = extracted_end_date;
-			const end_date = dayjs(extracted_end_date, 'YYYY-MM-DD');
+			const end_date = dayjs.utc(`${extracted_end_date} 00:00`, 'YYYY-MM-DD HH:mm');
 			return { end_date_strfmt, end_date };
 		}
 	}
